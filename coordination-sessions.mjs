@@ -306,15 +306,17 @@ export function touchSession(store, input = {}, { now = Date.now } = {}) {
   }, { now });
 }
 
-export function summarizeRepoSessions(state, { checkoutPath, repositoryId = null, worktreePath = null, now = Date.now() } = {}) {
+export function summarizeRepoSessions(state, { checkoutPath, repositoryId = null, repoName = null, worktreePath = null, now = Date.now() } = {}) {
   const all = Object.values(state?.sessions ?? {}).map(rec => withFreshness(rec, now));
   const resolvedCheckout = checkoutPath ? path.resolve(checkoutPath) : null;
   const resolvedWt = worktreePath ? path.resolve(worktreePath) : null;
+  const cleanRepoName = repoName ? String(repoName).trim().toLowerCase() : null;
   const matched = all.filter(rec => {
     if (rec.freshness === 'ended' || rec.freshness === 'expired') return false;
     if (repositoryId && rec.repositoryId && rec.repositoryId.toLowerCase() === repositoryId.toLowerCase()) return true;
     if (resolvedCheckout && rec.checkoutPath && path.resolve(rec.checkoutPath) === resolvedCheckout) return true;
     if (resolvedWt && rec.worktreePath && path.resolve(rec.worktreePath) === resolvedWt) return true;
+    if (cleanRepoName && rec.repoName && rec.repoName.toLowerCase() === cleanRepoName) return true;
     return false;
   });
   const live = matched.filter(s => s.freshness === 'live');

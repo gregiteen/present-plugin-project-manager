@@ -396,6 +396,15 @@ export async function run(argv = []) {
         : null;
       return discoverPortfolio(softwareRegistrations(checkout ? [{ ...(matchedReg || {}), path: checkout, enabled: true }] : registry(), state), scope);
     };
+    const tryDiscoverRepo = repoInput => {
+      if (!repoInput) return [];
+      try {
+        return discover({ repo: repoInput });
+      } catch (err) {
+        if (/^No enabled registered repository matches /i.test(String(err?.message || ''))) return [];
+        throw err;
+      }
+    };
     const assertNotHeld = repo => {
       if (isBlockedWorkspace(repo, store.read(initialState()))) throw new Error('Workspace is held by operator policy.');
     };
@@ -561,7 +570,7 @@ export async function run(argv = []) {
           if (detected) repoInput = detected.name || detected.path;
         }
         if (!repoInput) return { checkoutPath: null, repositoryId: null, repoName: null };
-        const found = discover({ repo: repoInput });
+        const found = tryDiscoverRepo(repoInput);
         if (found.length === 1) {
           const r = found[0];
           const [idPart] = JSON.parse(identify(JSON.stringify([r.path, ''])));
@@ -607,6 +616,7 @@ export async function run(argv = []) {
         const peerSummary = summarizeRepoSessions(sessionsStore.read(initialSessionsState()), {
           checkoutPath: out.session.checkoutPath,
           repositoryId: out.session.repositoryId,
+          repoName: out.session.repoName,
           worktreePath: out.session.worktreePath,
         });
         const activePeers = peerSummary.live
@@ -778,7 +788,7 @@ export async function run(argv = []) {
           if (detected) repoInput = detected.name || detected.path;
         }
         if (!repoInput) return { checkoutPath: null, repositoryId: null, repoName: null };
-        const found = discover({ repo: repoInput });
+        const found = tryDiscoverRepo(repoInput);
         if (found.length === 1) {
           const r = found[0];
           const [idPart] = JSON.parse(identify(JSON.stringify([r.path, ''])));
@@ -928,7 +938,7 @@ export async function run(argv = []) {
       const messagesStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'coordination-messages'), 'project-manager');
       const resolveMsgRepo = repoInput => {
         if (!repoInput) return { checkoutPath: null, repositoryId: null, repoName: null };
-        const found = discover({ repo: repoInput });
+        const found = tryDiscoverRepo(repoInput);
         if (found.length === 1) {
           const r = found[0];
           const [idPart] = JSON.parse(identify(JSON.stringify([r.path, ''])));
@@ -1188,7 +1198,7 @@ export async function run(argv = []) {
       const allRepos = discover();
       let target = { checkoutPath: checkout, repositoryId: null, repoName: selected.repo ?? null };
       if (selected.repo) {
-        const matched = discover({ repo: selected.repo });
+        const matched = tryDiscoverRepo(selected.repo);
         if (matched.length === 1) {
           const r = matched[0];
           const [idPart] = JSON.parse(identify(JSON.stringify([r.path, ''])));

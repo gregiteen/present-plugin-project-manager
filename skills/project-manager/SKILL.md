@@ -1,7 +1,7 @@
 ---
 name: project-manager
 description: "Own all project documentation, lean living specifications, task-graph execution, cross-harness coordination, and verified closure across registered repositories."
-version: 0.4.0
+version: 0.4.1
 repo_scoped: false
 ---
 

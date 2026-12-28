@@ -154,7 +154,8 @@ test('end-to-end CLI Cloud coordination forwarding, client node/harness preserva
     { name: 'repo-sync', path: repoPath, brainDir: repoBrain, project_id: repoUuid },
   ]);
   fs.writeFileSync(path.join(client.brainDir, 'config/project-registry.json'), registryJson);
-  fs.writeFileSync(path.join(cloud.brainDir, 'config/project-registry.json'), registryJson);
+  // Real Cloud server does NOT have thin-client local checkouts registered in its local project-registry.json
+  fs.writeFileSync(path.join(cloud.brainDir, 'config/project-registry.json'), '[]');
 
   // Spin up mock Cloud server executing real `total-recall project-manager` against cloud.agentDir
   const requests = [];
@@ -236,10 +237,26 @@ test('end-to-end CLI Cloud coordination forwarding, client node/harness preserva
   assert.equal(touchRes.body.session.harness, 'codex');
   assert.match(touchRes.body.session.sessionId, /^auto-codex-/);
 
-  // 2. Thin client runs `board` (both JSON and human text) and sees the Cloud-stored live session
+  // 2. Thin client runs `claim create`, `msg send --to-repo`, `session list --repo`, and `board` against Cloud (where repo-sync is NOT locally cloned)
+  const claimRes = await runClient(['claim', 'create', '--paths', 'src/*.mjs', '--objective', 'Cloud claim e2e', '--json']);
+  assert.equal(claimRes.code, 0, claimRes.stderr || claimRes.stdout);
+  assert.equal(claimRes.body.ok, true);
+  assert.equal(claimRes.body.claim.repoName, 'repo-sync');
+
+  const msgRes = await runClient(['msg', 'send', '--to-repo', 'repo-sync', '--type', 'FYI', '--subject', 'Cross-node note', '--body', 'Hello peer', '--json']);
+  assert.equal(msgRes.code, 0, msgRes.stderr || msgRes.stdout);
+  assert.equal(msgRes.body.ok, true);
+  assert.equal(msgRes.body.message.repoName, 'repo-sync');
+
+  const listByRepo = await runClient(['session', 'list', '--repo', 'repo-sync', '--json']);
+  assert.equal(listByRepo.code, 0, listByRepo.stderr || listByRepo.stdout);
+  assert.equal(listByRepo.body.counts.live, 1);
+
   const boardJson = await runClient(['board', '--here', '--json']);
   assert.equal(boardJson.code, 0, boardJson.stderr);
   assert.equal(boardJson.body.sessions.counts.live, 1);
+  assert.equal(boardJson.body.claims.counts.active, 1);
+  assert.equal(boardJson.body.messages.counts.unread, 1);
   assert.deepEqual(boardJson.body.sync, { mode: 'cloud', ok: true });
 
   const boardHuman = await runClient(['board', '--here']);
