@@ -197,13 +197,16 @@ export async function collectRepoTelemetry(repoPath) {
   };
 }
 
-export async function attachPortfolioTelemetry(report, { concurrency = 8 } = {}) {
+export async function attachPortfolioTelemetry(report, { concurrency = 8, includeEmptyRepos = false } = {}) {
   const repos = Array.isArray(report?.repositories) ? report.repositories : [];
   const results = new Array(repos.length);
   for (let offset = 0; offset < repos.length; offset += concurrency) {
     const slice = repos.slice(offset, offset + concurrency);
     const batch = await Promise.all(slice.map(async repo => {
       if (repo.error || !repo.path) return { ...repo, telemetry: null };
+      if (!includeEmptyRepos && (!Array.isArray(repo.projects) || repo.projects.length === 0)) {
+        return { ...repo, telemetry: null };
+      }
       const telemetry = await collectRepoTelemetry(repo.path);
       return { ...repo, telemetry };
     }));

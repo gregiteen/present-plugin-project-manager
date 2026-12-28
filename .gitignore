@@ -6,6 +6,22 @@ reports/
 .DS_Store
 INSTRUCTIONS.md
 AGENTS.md
+CLAUDE.md
+/.agents/
+/.claude/
+/.cline/
+/.clinerules/
+/.cursor/
+.cursorrules
+/.devin/
+.goosehints
+/.grok/
+/.hermes/
+/.muse/
+.aider.conf.yml
+.aider.rules.md
+/.ssss-locks/
+/.ssss-intents/
 
 # Total Recall brain state (machine-local: holds a live PAT)
 .agent/skills/total-recall/config/brain.json
@@ -15,3 +31,5 @@ AGENTS.md
 .agent/skills/total-recall/config/secrets.enc.bak-*
 .agent/skills/total-recall/config/leader.json
 .agent/skills/total-recall/*.pid
+
+docs/projects

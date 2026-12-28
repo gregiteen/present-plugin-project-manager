@@ -95,3 +95,34 @@ test('L3 retrieveSessionExcerpt redacts, bounds output, and writes mandatory aud
   assert.equal(audited.total, 1);
   assert.equal(audited.events[0].actor, 'codex');
 });
+
+test('Phase 6: L3 redaction covers modern token formats & URL creds, and UTF-8 slicing never splits codepoints', () => {
+  const sample = [
+    'gh=github_pat_11ABCDEFGH0123456789_abcdef',
+    'ghs=ghs_1234567890abcdefghijklmnop',
+    'stripe=sk_live_1234567890abcdefghij',
+    'google=AIzaSyA1234567890abcdefghijklmno',
+    'tr=tr_pat_1234567890abcdefghij',
+    'url=https://deploy:topsecretpass@example.com/repo.git',
+  ].join('\n');
+  const { text, redactions } = redactSecrets(sample);
+  assert.ok(redactions >= 6);
+  assert.doesNotMatch(text, /github_pat_11/);
+  assert.doesNotMatch(text, /ghs_123456/);
+  assert.doesNotMatch(text, /sk_live_123456/);
+  assert.doesNotMatch(text, /AIzaSyA123456/);
+  assert.doesNotMatch(text, /tr_pat_123456/);
+  assert.doesNotMatch(text, /topsecretpass/);
+  assert.match(text, /https:\/\/deploy:\[REDACTED\]@example\.com/);
+
+  // Multibyte UTF-8 truncation (em-dash = 3 bytes, emoji = 4 bytes) must never produce U+FFFD
+  const multi = 'prefix — 🚀🎉🔥 end';
+  const res = retrieveSessionExcerpt({
+    sessionId: 'sess-utf8',
+    rawText: multi,
+    maxBytes: 12,
+  });
+  assert.equal(res.truncated, true);
+  assert.equal(res.excerpt.includes('\uFFFD'), false);
+  assert.ok(Buffer.byteLength(res.excerpt, 'utf8') <= 12);
+});

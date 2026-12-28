@@ -3,7 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isBlockedWorkspace, isExcludedWorkspace, initialState } from './coordinator.mjs';
 import { initialSessionsState, summarizeRepoSessions } from './coordination-sessions.mjs';
-import { initialClaimsState, summarizeRepoClaims } from './coordination-claims.mjs';
+import { initialClaimsState, summarizeRepoClaims, findActiveCollisions } from './coordination-claims.mjs';
 import { initialMessagesState, summarizeRepoMessages } from './coordination-messages.mjs';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -35,7 +35,13 @@ function sessionFactsFor({ projectRoot, repositoryId, sessionsState, now }) {
 function claimFactsFor({ projectRoot, repositoryId, claimsState, now }) {
   if (!claimsState || typeof claimsState !== 'object') return [];
   const summary = summarizeRepoClaims(claimsState, { checkoutPath: projectRoot, repositoryId, now });
+  const collisions = findActiveCollisions(claimsState, { checkoutPath: projectRoot, repositoryId }, { now });
   const facts = [];
+  if (collisions.length) {
+    const first = collisions[0];
+    const peers = first.claims.map(c => `${c.harness ?? 'peer'}@${c.node ?? 'node'}`).join(' vs ');
+    facts.push(`Active claim collision(s) on this checkout: ${collisions.length} (${peers}; ${first.reasons.join(', ')}; inspect project-manager board).`);
+  }
   if (summary.guards.length) {
     const g = summary.guards[0];
     facts.push(`Exclusive-guard claim active on this checkout (${g.scopeKind} by ${g.harness ?? 'peer'}@${g.node ?? 'node'}${g.objective ? `: "${g.objective.slice(0, 48)}"` : ''}; check project-manager claim list).`);
@@ -50,9 +56,9 @@ function claimFactsFor({ projectRoot, repositoryId, claimsState, now }) {
   return facts;
 }
 
-function messageFactsFor({ projectRoot, repositoryId, messagesState }) {
+function messageFactsFor({ projectRoot, repositoryId, messagesState, now }) {
   if (!messagesState || typeof messagesState !== 'object') return [];
-  const summary = summarizeRepoMessages(messagesState, { checkoutPath: projectRoot, repositoryId, repoName: path.basename(projectRoot) });
+  const summary = summarizeRepoMessages(messagesState, { checkoutPath: projectRoot, repositoryId, repoName: path.basename(projectRoot), now });
   if (!summary.unreadCount) return [];
   const facts = [];
   if (summary.highPriority.length) {
@@ -73,7 +79,7 @@ export function projectAttention({projectRoot, registrations, snapshot, sessions
   const repoId = uuid.test(expectedId ?? '') ? expectedId.toLowerCase() : null;
   const peerFacts = [
     ...claimFactsFor({ projectRoot, repositoryId: repoId, claimsState, now }),
-    ...messageFactsFor({ projectRoot, repositoryId: repoId, messagesState }),
+    ...messageFactsFor({ projectRoot, repositoryId: repoId, messagesState, now }),
     ...sessionFactsFor({ projectRoot, repositoryId: repoId, sessionsState, now }),
   ];
   if (!snapshot || snapshot.schemaVersion !== 1 || !Array.isArray(snapshot.rows)) {
@@ -84,7 +90,11 @@ export function projectAttention({projectRoot, registrations, snapshot, sessions
     return peerFacts.length ? { status: 'unavailable', facts: peerFacts.slice(0, 8) } : unavailable();
   }
   const rows = snapshot.rows.filter(r => r.key === projectRoot);
-  if (rows.length !== 1) return rows.length ? unavailable() : notObserved();
+  if (rows.length !== 1) {
+    return rows.length
+      ? (peerFacts.length ? { status: 'unavailable', facts: peerFacts.slice(0, 8) } : unavailable())
+      : (peerFacts.length ? { status: 'not-observed', facts: peerFacts.slice(0, 8) } : notObserved());
+  }
   const row = rows[0];
   if (uuid.test(expectedId ?? '') && row.repositoryId !== expectedId.toLowerCase()) return unavailable();
   if (row.availability !== 'observed' || !Array.isArray(row.projects))

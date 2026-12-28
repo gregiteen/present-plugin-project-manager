@@ -7,6 +7,9 @@ import {
   endSession,
   listSessions,
   sessionFreshness,
+  pruneSessionsState,
+  detectHarnessName,
+  touchSession,
 } from '../coordination-sessions.mjs';
 import { projectAttention } from '../attention-provider.mjs';
 
@@ -154,4 +157,45 @@ test('attention-provider injects bounded peer presence for exact enabled checkou
   const held = projectAttention({ projectRoot: root, registrations, snapshot, sessionsState, held: true, now });
   assert.equal(held.status, 'not-observed');
   assert.deepEqual(held.facts, []);
+});
+
+test('Phase 6: pruneSessionsState removes old ended/expired sessions while preserving live and recent ones', () => {
+  const t0 = Date.parse('2026-12-25T10:00:00Z');
+  const tenDaysAgo = new Date(t0 - 10 * 24 * 60 * 60 * 1000).toISOString();
+  const oneHourAgo = new Date(t0 - 60 * 60 * 1000).toISOString();
+  const state = {
+    schemaVersion: 1,
+    sessions: {
+      live: { sessionId: 'live', status: 'active', lastActivityAt: new Date(t0 - 60_000).toISOString(), ttlSeconds: 900 },
+      recentEnded: { sessionId: 'recentEnded', status: 'ended', lastActivityAt: oneHourAgo, endedAt: oneHourAgo, ttlSeconds: 900 },
+      oldEnded: { sessionId: 'oldEnded', status: 'ended', lastActivityAt: tenDaysAgo, endedAt: tenDaysAgo, ttlSeconds: 900 },
+      oldExpired: { sessionId: 'oldExpired', status: 'active', lastActivityAt: tenDaysAgo, ttlSeconds: 900 },
+    },
+  };
+  const removed = pruneSessionsState(state, t0);
+  assert.equal(removed, 2);
+  assert.deepEqual(Object.keys(state.sessions).sort(), ['live', 'recentEnded']);
+});
+
+test('Phase 9: touchSession is idempotent per deterministic (harness, node, checkout, envSessionKey) and preserves objective', () => {
+  assert.equal(detectHarnessName({ CODEX_THREAD_ID: 't-1' }), 'codex');
+  assert.equal(detectHarnessName({ AGY_SESSION_ID: 'a-1' }), 'agy');
+  const store = memoryStore();
+  const t0 = Date.parse('2026-12-27T18:00:00Z');
+  const first = touchSession(store, {
+    harness: 'agy',
+    node: 'macmini',
+    checkoutPath: '/repo/pm',
+    objective: 'Implement PM-OPS-04',
+    envSessionKey: 'conv-123',
+  }, { now: t0 });
+  const second = touchSession(store, {
+    harness: 'agy',
+    node: 'macmini',
+    checkoutPath: '/repo/pm',
+    envSessionKey: 'conv-123',
+  }, { now: t0 + 30_000 });
+  assert.equal(first.session.sessionId, second.session.sessionId);
+  assert.equal(second.session.objective, 'Implement PM-OPS-04');
+  assert.equal(listSessions(store, { checkoutPath: '/repo/pm' }, { now: t0 + 30_000 }).counts.live, 1);
 });

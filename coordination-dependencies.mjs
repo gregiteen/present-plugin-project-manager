@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sendMessage } from './coordination-messages.mjs';
 import { recordActivity } from './coordination-activity.mjs';
+import { summarizeRepoSessions } from './coordination-sessions.mjs';
 
 const VALID_RELATIONS = new Set(['plugin-host', 'package', 'schema', 'service', 'docs']);
 const VALID_NOTIFY_ON = new Set(['BREAKING_CHANGE', 'RELEASED']);
@@ -200,6 +201,7 @@ export function notifyDependents({
   depsStore,
   messagesStore,
   activityStore = null,
+  sessionsState = null,
   upstream,
   type = 'BREAKING_CHANGE',
   subject,
@@ -220,12 +222,18 @@ export function notifyDependents({
   const targets = edges.filter(e => e.notifyOn.includes(eventType));
   const notifications = [];
   const seenDownstream = new Set();
+  const nowMs = typeof now === 'function' ? now() : now;
 
   for (const edge of targets) {
     const key = edge.downstream.toLowerCase();
     if (seenDownstream.has(key)) continue;
     seenDownstream.add(key);
     const repoMatch = repositories.find(r => r.name?.toLowerCase() === key);
+    const liveSessions = sessionsState
+      ? summarizeRepoSessions(sessionsState, { checkoutPath: repoMatch?.path ?? null, now: nowMs }).live
+          .filter(s => !repoMatch?.path ? (s.repoName?.toLowerCase() === key) : true)
+          .map(({ sessionId, harness, node, objective }) => ({ sessionId, harness, node, objective }))
+      : [];
     const sent = sendMessage(messagesStore, {
       type: eventType,
       urgency: eventType === 'BREAKING_CHANGE' ? 'high' : 'normal',
@@ -237,7 +245,13 @@ export function notifyDependents({
       body: String(body || `Upstream repository ${up} emitted ${eventType} (${edge.relation}).`).trim(),
       refs: { upstream: up, relation: edge.relation, contracts: edge.contracts },
     }, { now });
-    notifications.push({ downstream: edge.downstream, relation: edge.relation, messageId: sent.message.messageId });
+    notifications.push({
+      downstream: edge.downstream,
+      relation: edge.relation,
+      messageId: sent.message.messageId,
+      liveSessionsCount: liveSessions.length,
+      ...(liveSessions.length ? { liveSessions } : {}),
+    });
   }
 
   if (activityStore) {

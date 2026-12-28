@@ -9,6 +9,8 @@ import {
   resolveMessage,
   summarizeRepoMessages,
   steerMetaharnessJob,
+  escalateToOperatorAlerts,
+  pruneMessagesState,
 } from '../coordination-messages.mjs';
 import { initialActivityState, listActivity } from '../coordination-activity.mjs';
 
@@ -143,4 +145,53 @@ test('steerMetaharnessJob delivers reply/goal/interrupt to running jobs and pres
   assert.equal(listMessages(msgStore, { toJob: 'job-down' }).counts.total, 1);
   assert.equal(listActivity(actStore, { type: 'job.steered' }).total, 2);
   assert.equal(listActivity(actStore, { type: 'job.steer-failed' }).total, 1);
+});
+
+test('Phase 6: message expiresAt filtering, worktree targeting, escalation hook, and retention pruning', async () => {
+  const store = memoryStore();
+  const t0 = Date.parse('2026-12-25T10:00:00Z');
+
+  sendMessage(store, {
+    messageId: 'wt-msg',
+    type: 'CONFLICT',
+    to: { kind: 'worktree', target: '/repo/pm' },
+    subject: 'Worktree edit alert',
+    body: 'Editing cli.mjs on this worktree.',
+    expiresAt: new Date(t0 + 60_000).toISOString(),
+  }, { now: () => t0 });
+
+  // Before expiry: matched via worktree target in summarizeRepoMessages and listMessages
+  const before = summarizeRepoMessages(store.read(), { checkoutPath: '/repo/pm', now: t0 + 10_000 });
+  assert.equal(before.unreadCount, 1);
+  assert.equal(before.highPriority[0].messageId, 'wt-msg');
+  assert.equal(listMessages(store, { unresolved: true }, { now: () => t0 + 10_000 }).counts.unresolved, 1);
+
+  // After expiry: excluded from unread summary and default listMessages
+  const after = summarizeRepoMessages(store.read(), { checkoutPath: '/repo/pm', now: t0 + 120_000 });
+  assert.equal(after.unreadCount, 0);
+  assert.equal(listMessages(store, {}, { now: () => t0 + 120_000 }).counts.total, 0);
+  assert.equal(listMessages(store, { includeExpired: true }, { now: () => t0 + 120_000 }).counts.total, 1);
+
+  // Tier-1 escalation helper
+  const calls = [];
+  const escOk = await escalateToOperatorAlerts({
+    message: store.read().messages['wt-msg'],
+    runner: async args => { calls.push(args); return { ok: true }; },
+  });
+  assert.equal(escOk.attempted, true);
+  assert.equal(escOk.delivered, true);
+  assert.ok(calls[0].includes('--title'));
+
+  const escFail = await escalateToOperatorAlerts({
+    message: store.read().messages['wt-msg'],
+    runner: async () => { throw new Error('alerts disabled'); },
+  });
+  assert.equal(escFail.attempted, true);
+  assert.equal(escFail.delivered, false);
+  assert.match(escFail.error, /alerts disabled/);
+
+  // Retention pruning removes >7d expired messages
+  const state = store.read();
+  assert.equal(pruneMessagesState(state, t0 + 8 * 24 * 60 * 60 * 1000), 1);
+  assert.equal(Object.keys(state.messages).length, 0);
 });

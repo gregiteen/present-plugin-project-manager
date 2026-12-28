@@ -1,5 +1,5 @@
 /** SSSS-backed Cross-Harness Session Registry & Presence (Layer 1–2, MetaHarness-independent). */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 export const DEFAULT_SESSION_TTL_SECONDS = 900; // 15 minutes
@@ -8,8 +8,35 @@ const MAX_TTL_SECONDS = 86400;
 const VALID_STATUSES = new Set(['active', 'idle', 'blocked', 'handing-off', 'ended']);
 const MAX_OBJECTIVE_LEN = 240;
 const MAX_LIST_ITEMS = 32;
+const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_RETAINED_HISTORICAL = 500;
 
 export const initialSessionsState = () => ({ schemaVersion: 1, sessions: {} });
+
+export function pruneSessionsState(state, nowMs = Date.now()) {
+  if (!state?.sessions || typeof state.sessions !== 'object') return 0;
+  const historical = [];
+  let removed = 0;
+  for (const [id, rec] of Object.entries(state.sessions)) {
+    const fresh = sessionFreshness(rec, nowMs);
+    if (fresh !== 'ended' && fresh !== 'expired') continue;
+    const refMs = Date.parse(rec.endedAt || rec.lastActivityAt);
+    if (!Number.isFinite(refMs) || nowMs - refMs > RETENTION_MS) {
+      delete state.sessions[id];
+      removed++;
+    } else {
+      historical.push({ id, refMs });
+    }
+  }
+  if (historical.length > MAX_RETAINED_HISTORICAL) {
+    historical.sort((a, b) => a.refMs - b.refMs);
+    for (const item of historical.slice(0, historical.length - MAX_RETAINED_HISTORICAL)) {
+      delete state.sessions[item.id];
+      removed++;
+    }
+  }
+  return removed;
+}
 
 function parseCsvList(input, limit = MAX_LIST_ITEMS) {
   if (Array.isArray(input)) {
@@ -63,13 +90,14 @@ function withFreshness(record, now) {
   return { ...record, freshness, ageSeconds };
 }
 
-function mutateSessions(store, mutate) {
+function mutateSessions(store, mutate, nowMs = Date.now()) {
   for (;;) {
     const raw = store.read(initialSessionsState());
     const state = raw && typeof raw === 'object' && raw.schemaVersion === 1 && raw.sessions && typeof raw.sessions === 'object'
       ? { schemaVersion: 1, sessions: { ...raw.sessions } }
       : initialSessionsState();
     const result = mutate(state);
+    pruneSessionsState(state, nowMs);
     try {
       store.write(state);
       return result;
@@ -126,7 +154,7 @@ export function registerSession(store, input = {}, { now = Date.now } = {}) {
     };
     state.sessions[sessionId] = next;
     return next;
-  });
+  }, nowMs);
   return { ok: true, session: withFreshness(record, nowMs) };
 }
 
@@ -162,7 +190,7 @@ export function heartbeatSession(store, sessionId, patch = {}, { now = Date.now 
     };
     state.sessions[id] = next;
     return next;
-  });
+  }, nowMs);
   return { ok: true, session: withFreshness(record, nowMs) };
 }
 
@@ -184,7 +212,7 @@ export function endSession(store, sessionId, { reason = null, now = Date.now } =
     };
     state.sessions[id] = next;
     return next;
-  });
+  }, nowMs);
   return { ok: true, session: withFreshness(record, nowMs) };
 }
 
@@ -235,6 +263,47 @@ export function listSessions(store, filters = {}, { now = Date.now } = {}) {
     counts,
     sessions: filtered,
   };
+}
+
+export function detectHarnessName(env = process.env) {
+  const explicit = String(env?.TR_HARNESS || '').trim().toLowerCase();
+  if (explicit) return explicit;
+  if (env?.ANTIGRAVITY_AGENT || env?.AGY_SESSION_ID || env?.ANTIGRAVITY_CLI_ALIAS) return 'agy';
+  if (env?.CODEX_SANDBOX || env?.CODEX_THREAD_ID || env?.CODEX_CI) return 'codex';
+  if (env?.CLAUDE_CODE || env?.CLAUDE_SESSION_ID || env?.CLAUDECODE) return 'claude';
+  if (env?.CURSOR_TRACE_ID || env?.CURSOR_AGENT) return 'cursor';
+  const actor = String(env?.TR_ACTOR || '').trim().toLowerCase();
+  if (actor) return actor.replace(/[^a-z0-9_-]+/g, '-');
+  return 'terminal';
+}
+
+export function deterministicSessionId({ harness = 'terminal', node = 'local', checkoutPath = '', envSessionKey = '' } = {}) {
+  const cleanHarness = String(harness || 'terminal').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'terminal';
+  const digest = createHash('sha256')
+    .update(`${cleanHarness}|${node}|${checkoutPath ? path.resolve(checkoutPath) : ''}|${envSessionKey}`)
+    .digest('hex')
+    .slice(0, 12);
+  return `auto-${cleanHarness}-${digest}`;
+}
+
+export function touchSession(store, input = {}, { now = Date.now } = {}) {
+  const harness = String(input.harness || detectHarnessName()).trim().toLowerCase();
+  const node = String(input.node || 'local').trim();
+  const checkoutPath = normalizePath(input.checkoutPath);
+  const sessionId = String(input.sessionId || '').trim() || deterministicSessionId({
+    harness,
+    node,
+    checkoutPath: checkoutPath || '',
+    envSessionKey: String(input.envSessionKey || ''),
+  });
+  return registerSession(store, {
+    ...input,
+    sessionId,
+    harness,
+    node,
+    checkoutPath,
+    status: input.status || 'active',
+  }, { now });
 }
 
 export function summarizeRepoSessions(state, { checkoutPath, repositoryId = null, worktreePath = null, now = Date.now() } = {}) {

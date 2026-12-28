@@ -96,8 +96,12 @@ class ProjectManagerHome extends HTMLElement {
       .board-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px}
       .board-box{padding:10px;background:var(--color-background,#0f2226);border:1px solid var(--color-border,#416568);border-radius:6px;font-size:12px}
       .board-box h3{font-size:13px;margin-bottom:6px;color:var(--color-accent,#95d5cb)}
+      .board-box-alert{border-color:#e57373;background:#2a1417}
+      .board-box-alert h3{color:#ffcdd2}
       .board-box ul{margin:0;padding-left:16px}
-      .board-box li{margin-bottom:4px;overflow-wrap:anywhere}
+      .board-box li{margin-bottom:6px;overflow-wrap:anywhere}
+      .board-actions{display:inline-flex;flex-wrap:wrap;gap:6px;margin-left:6px;vertical-align:middle}
+      .board-btn{min-height:44px;min-width:44px;padding:0 10px;font-size:12px}
       @media(max-width:520px){label{align-items:flex-start;flex-direction:column} select{max-width:100%}}
     </style><main>
       <header><h1>Project Manager</h1><button type="button" class="refresh-btn">Refresh</button></header>
@@ -409,6 +413,26 @@ class ProjectManagerHome extends HTMLElement {
           progressWrap.append(meta, track);
           card.append(progressWrap);
 
+          // Document token budget & one-click lossless compaction
+          if (project.budget && project.lane !== 'completed') {
+            const over = Array.isArray(project.budget.over) ? project.budget.over : [];
+            const budgetRow = element('div', null, 'card-head');
+            const tokLabel = `Docs: ${(project.budget.bytes / 1024).toFixed(1)} KB (~${project.budget.tokens} tok)`;
+            budgetRow.append(pill(over.length ? `${tokLabel} · over budget: ${over.join(', ')}` : tokLabel, over.length ? 'warn' : 'neutral'));
+            if (over.length) {
+              const compactBtn = element('button', 'Compact to history/', 'board-btn');
+              compactBtn.type = 'button';
+              compactBtn.addEventListener('click', () => void this.runBoardAction(
+                'compact',
+                ['--repo', repo.path, '--project', project.name, '--apply'],
+                `Compacted ${repo.name}/${project.name} finished sections & older logs to history/.`,
+                compactBtn,
+              ));
+              budgetRow.append(compactBtn);
+            }
+            card.append(budgetRow);
+          }
+
           // Auto-advance toggle for non-completed projects
           if (project.lane !== 'completed') {
             const toggleLabel = element('label', null, 'switch');
@@ -452,51 +476,133 @@ class ProjectManagerHome extends HTMLElement {
     if (!repos.length) this.results.append(element('p', 'No project documents found.'));
   }
 
+  async runBoardAction(subcommand, args, successMessage, button) {
+    if (!this.bridge?.run) return;
+    if (button) button.disabled = true;
+    this.alert.textContent = '';
+    try {
+      const reply = await this.bridge.run(subcommand, [...args, '--json']);
+      const output = reply?.output ?? reply;
+      const result = typeof output === 'string' ? JSON.parse(output) : output;
+      if (reply?.success === false || result?.ok === false) {
+        throw new Error(result?.error || `Action ${subcommand} failed.`);
+      }
+      this.feedback.textContent = successMessage;
+      await this.refresh();
+    } catch (error) {
+      this.alert.textContent = error.message;
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
   renderBoard() {
     if (!this.boardEl) return;
     const b = this.board;
     if (!b) { this.boardEl.hidden = true; return; }
-    const sessions = b.sessions?.sessions ?? [];
-    const claims = b.claims?.claims ?? [];
-    const messages = b.messages?.messages ?? [];
-    const edges = b.dependencies?.edges ?? [];
+    const selectedPath = this.filter.value;
+    const selectedRepo = selectedPath
+      ? this.report?.repositories?.find(r => r.path === selectedPath) ?? null
+      : null;
+    const selectedName = selectedRepo?.name?.toLowerCase() ?? null;
+    const matchesRepo = item => {
+      if (!selectedPath) return true;
+      if (item.checkoutPath && item.checkoutPath === selectedPath) return true;
+      if (selectedName && item.repoName && item.repoName.toLowerCase() === selectedName) return true;
+      if (selectedName && item.upstream && item.upstream.toLowerCase() === selectedName) return true;
+      if (selectedName && item.downstream && item.downstream.toLowerCase() === selectedName) return true;
+      return false;
+    };
+
+    const sessions = (b.sessions?.sessions ?? []).filter(matchesRepo);
+    const claims = (b.claims?.claims ?? []).filter(matchesRepo);
+    const collisions = (b.collisions ?? []).filter(matchesRepo);
+    const messages = (b.messages?.messages ?? []).filter(matchesRepo);
+    const edges = (b.dependencies?.edges ?? []).filter(matchesRepo);
+    const recentActivity = (b.recentActivity ?? []).filter(matchesRepo);
+
     this.boardEl.hidden = false;
     const head = element('div', null, 'repo-head');
-    head.append(element('h2', 'Repository Activity Board'), element('span', `Updated ${shortDate(b.generatedAt)}`, 'muted'));
+    const boardTitle = selectedRepo ? `Repository Activity Board — ${selectedRepo.name}` : 'Repository Activity Board';
+    head.append(element('h2', boardTitle), element('span', `Updated ${shortDate(b.generatedAt)}`, 'muted'));
     const grid = element('div', null, 'board-grid');
 
-    const makeBox = (title, items, renderItem, emptyText) => {
-      const box = element('div', null, 'board-box');
+    const makeBox = (title, items, renderItem, emptyText, alert = false) => {
+      const box = element('div', null, alert ? 'board-box board-box-alert' : 'board-box');
       box.append(element('h3', `${title} (${items.length})`));
       if (!items.length) { box.append(element('p', emptyText, 'muted')); return box; }
       const ul = element('ul');
-      for (const item of items.slice(0, 6)) ul.append(renderItem(item));
+      for (const item of items.slice(0, 8)) ul.append(renderItem(item));
       box.append(ul);
       return box;
     };
 
+    const makeActionButton = (label, onClick) => {
+      const btn = element('button', label, 'board-btn');
+      btn.type = 'button';
+      btn.addEventListener('click', () => void onClick(btn));
+      return btn;
+    };
+
+    if (collisions.length) {
+      grid.append(
+        makeBox('Active Claim Collisions', collisions, col => {
+          const li = element('li');
+          const peers = (col.claims ?? []).map(c => `${c.harness ?? 'peer'}@${c.node ?? 'node'}`).join(' vs ');
+          li.append(
+            pill(col.hasExclusiveGuard ? 'exclusive-guard' : 'overlap', 'danger'),
+            document.createTextNode(` ${col.repoName ?? 'repo'}: ${peers} (${(col.reasons ?? []).join(', ')})`),
+          );
+          return li;
+        }, 'No collisions.', true),
+      );
+    }
+
     grid.append(
       makeBox('Active & Stale Sessions', sessions, s => {
         const li = element('li');
-        li.append(pill(s.freshness, s.freshness === 'live' ? 'accent' : 'warn'),
-          document.createTextNode(` ${s.harness}@${s.node} (${s.repoName ?? 'repo'})${s.objective ? `: ${s.objective}` : ''}`));
+        li.append(
+          pill(s.freshness, s.freshness === 'live' ? 'accent' : 'warn'),
+          document.createTextNode(` ${s.harness}@${s.node} (${s.repoName ?? 'repo'}${s.branch ? ` [${s.branch}]` : ''})${s.objective ? `: ${s.objective}` : ''}`),
+        );
+        const actions = element('span', null, 'board-actions');
+        actions.append(makeActionButton('End', btn => this.runBoardAction('session', ['end', '--id', s.sessionId], `Ended session ${s.sessionId}.`, btn)));
+        li.append(actions);
         return li;
       }, 'No live or stale sessions.'),
       makeBox('Work Claims & Guards', claims, c => {
         const li = element('li');
-        li.append(pill(c.mode, c.mode === 'exclusive-guard' ? 'danger' : 'info'),
-          document.createTextNode(` ${c.repoName ?? 'repo'} [${c.paths?.length ? c.paths.join(', ') : c.scopeKind}]`));
+        li.append(
+          pill(c.mode, c.mode === 'exclusive-guard' ? 'danger' : 'info'),
+          document.createTextNode(` ${c.repoName ?? 'repo'} [${c.paths?.length ? c.paths.join(', ') : c.scopeKind}]`),
+        );
+        const actions = element('span', null, 'board-actions');
+        actions.append(makeActionButton('Release', btn => this.runBoardAction('claim', ['release', '--id', c.claimId], `Released claim ${c.claimId}.`, btn)));
+        li.append(actions);
         return li;
       }, 'No active claims.'),
-      makeBox('Unread Coordination Inbox', messages, m => {
+      makeBox('Unresolved Coordination Inbox', messages, m => {
         const li = element('li');
-        li.append(pill(m.type, m.urgency === 'high' ? 'danger' : 'info'),
-          document.createTextNode(` ${m.subject} (${m.to?.kind}:${m.to?.target})`));
+        li.append(
+          pill(m.type, m.urgency === 'high' ? 'danger' : 'info'),
+          document.createTextNode(` [${m.state}] ${m.subject} (${m.to?.kind}:${m.to?.target})`),
+        );
+        const actions = element('span', null, 'board-actions');
+        if (m.state !== 'acknowledged' && m.state !== 'resolved') {
+          actions.append(makeActionButton('Ack', btn => this.runBoardAction('msg', ['ack', '--id', m.messageId], `Acknowledged message ${m.messageId}.`, btn)));
+        }
+        if (m.state !== 'resolved') {
+          actions.append(makeActionButton('Resolve', btn => this.runBoardAction('msg', ['resolve', '--id', m.messageId], `Resolved message ${m.messageId}.`, btn)));
+        }
+        li.append(actions);
         return li;
       }, 'Inbox clear.'),
       makeBox('Cross-Repo Dependencies', edges, e =>
-        element('li', `${e.upstream} → ${e.downstream} (${e.relation})`),
-        'No declared dependencies.'),
+        element('li', `${e.upstream} → ${e.downstream} (${e.relation}, ${e.source ?? 'declared'})`),
+        'No dependencies.'),
+      makeBox('Recent Activity', recentActivity, ev =>
+        element('li', `${ev.type} · ${ev.actor} · ${ev.summary} (${shortDate(ev.at)})`),
+        'No recent coordination events.'),
     );
     this.boardEl.replaceChildren(head, grid);
   }

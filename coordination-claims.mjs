@@ -1,7 +1,7 @@
 /** SSSS-backed Advisory & Guarded Work Claims + Collision Engine + Git Ownership Join. */
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { summarizeRepoSessions } from './coordination-sessions.mjs';
+import { sessionFreshness, summarizeRepoSessions } from './coordination-sessions.mjs';
 
 export const DEFAULT_CLAIM_TTL_SECONDS = 900; // 15 minutes
 const MIN_TTL_SECONDS = 60;
@@ -10,8 +10,35 @@ const VALID_SCOPE_KINDS = new Set(['repo', 'branch', 'paths', 'task', 'release',
 const VALID_MODES = new Set(['advisory', 'exclusive-guard']);
 const MAX_PATHS = 64;
 const MAX_OBJECTIVE_LEN = 240;
+const UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_RETAINED_HISTORICAL = 500;
 
 export const initialClaimsState = () => ({ schemaVersion: 1, claims: {} });
+
+export function pruneClaimsState(state, nowMs = Date.now()) {
+  if (!state?.claims || typeof state.claims !== 'object') return 0;
+  const historical = [];
+  let removed = 0;
+  for (const [id, rec] of Object.entries(state.claims)) {
+    if (isClaimActive(rec, nowMs)) continue;
+    const refMs = Date.parse(rec.releasedAt || rec.expiresAt || rec.renewedAt);
+    if (!Number.isFinite(refMs) || nowMs - refMs > RETENTION_MS) {
+      delete state.claims[id];
+      removed++;
+    } else {
+      historical.push({ id, refMs });
+    }
+  }
+  if (historical.length > MAX_RETAINED_HISTORICAL) {
+    historical.sort((a, b) => a.refMs - b.refMs);
+    for (const item of historical.slice(0, historical.length - MAX_RETAINED_HISTORICAL)) {
+      delete state.claims[item.id];
+      removed++;
+    }
+  }
+  return removed;
+}
 
 function normalizeTtl(value, fallback = DEFAULT_CLAIM_TTL_SECONDS) {
   if (value === undefined || value === null || value === '') return fallback;
@@ -45,13 +72,31 @@ function parsePaths(input) {
 
 function globToRegex(pattern) {
   const norm = normalizeRelPath(pattern);
-  const escaped = norm
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*\*\//g, '(?:.*/)?')
-    .replace(/\*\*/g, '.*')
-    .replace(/\*/g, '[^/]*')
-    .replace(/\?/g, '[^/]');
-  return new RegExp(`^${escaped}(?:/.*)?$`);
+  let out = '^';
+  for (let i = 0; i < norm.length; i++) {
+    const ch = norm[i];
+    if (ch === '*') {
+      if (norm[i + 1] === '*') {
+        if (norm[i + 2] === '/') {
+          out += '(?:.*/)?';
+          i += 2;
+        } else {
+          out += '.*';
+          i += 1;
+        }
+      } else {
+        out += '[^/]*';
+      }
+    } else if (ch === '?') {
+      out += '[^/]';
+    } else if (/[.+^${}()|[\]\\]/.test(ch)) {
+      out += `\\${ch}`;
+    } else {
+      out += ch;
+    }
+  }
+  out += '(?:/.*)?$';
+  return new RegExp(out);
 }
 
 function globPrefix(pattern) {
@@ -66,21 +111,37 @@ export function pathsOverlap(listA = [], listB = []) {
   for (const rawA of listA) {
     const a = normalizeRelPath(rawA);
     if (!a) continue;
+    const isGlobA = /[*?]/.test(a);
     const reA = globToRegex(a);
     const prefA = globPrefix(a);
     for (const rawB of listB) {
       const b = normalizeRelPath(rawB);
       if (!b) continue;
       if (a === b) return true;
-      if (b.startsWith(`${a}/`) || a.startsWith(`${b}/`)) return true;
-      if (reA.test(b) || globToRegex(b).test(a)) return true;
-      const prefB = globPrefix(b);
-      if (prefA && prefB && (prefA === prefB || prefB.startsWith(`${prefA}/`) || prefA.startsWith(`${prefB}/`))) {
-        if (/[*?]/.test(a) || /[*?]/.test(b)) return true;
+      const isGlobB = /[*?]/.test(b);
+      if (!isGlobA && b.startsWith(`${a}/`)) return true;
+      if (!isGlobB && a.startsWith(`${b}/`)) return true;
+      if (!isGlobB && reA.test(b)) return true;
+      if (!isGlobA && globToRegex(b).test(a)) return true;
+      if (isGlobA && isGlobB) {
+        if (reA.test(b) || globToRegex(b).test(a)) return true;
+        if (prefA && prefBMatches(prefA, globPrefix(b))) return true;
+        if (!prefA || !globPrefix(b)) {
+          // One glob starts with a wildcard at root (e.g. '*.mjs' vs '**/*.mjs')
+          if (a.includes('**') || b.includes('**')) return true;
+          const depthA = a.split('/').length;
+          const depthB = b.split('/').length;
+          if (depthA === depthB) return true;
+        }
       }
     }
   }
   return false;
+}
+
+function prefBMatches(prefA, prefB) {
+  if (!prefA || !prefB) return false;
+  return prefA === prefB || prefB.startsWith(`${prefA}/`) || prefA.startsWith(`${prefB}/`);
 }
 
 export function isClaimActive(claim, now = Date.now()) {
@@ -91,14 +152,32 @@ export function isClaimActive(claim, now = Date.now()) {
 }
 
 function sameRepository(a, b) {
-  if (a.repositoryId && b.repositoryId) {
+  if (a.repositoryId && b.repositoryId && UUID_RE.test(a.repositoryId) && UUID_RE.test(b.repositoryId)) {
     return a.repositoryId.toLowerCase() === b.repositoryId.toLowerCase();
   }
   if (a.checkoutPath && b.checkoutPath) {
-    return path.resolve(a.checkoutPath) === path.resolve(b.checkoutPath);
+    if (path.resolve(a.checkoutPath) === path.resolve(b.checkoutPath)) return true;
   }
   if (a.repoName && b.repoName) {
-    return a.repoName.toLowerCase() === b.repoName.toLowerCase();
+    if (a.repoName.toLowerCase() === b.repoName.toLowerCase()) return true;
+  }
+  if (a.checkoutPath && b.repoName && path.basename(a.checkoutPath).toLowerCase() === b.repoName.toLowerCase()) return true;
+  if (b.checkoutPath && a.repoName && path.basename(b.checkoutPath).toLowerCase() === a.repoName.toLowerCase()) return true;
+  return false;
+}
+
+function matchesClaimRepoFilter(claim, { repo, checkoutPath, repositoryId }) {
+  if (repositoryId && claim.repositoryId && claim.repositoryId.toLowerCase() === repositoryId.toLowerCase()) return true;
+  if (checkoutPath) {
+    const resolved = path.resolve(checkoutPath);
+    if (claim.checkoutPath && path.resolve(claim.checkoutPath) === resolved) return true;
+    if (claim.worktreePath && path.resolve(claim.worktreePath) === resolved) return true;
+  }
+  if (repo) {
+    const needle = String(repo).trim().toLowerCase();
+    if (claim.repoName?.toLowerCase() === needle) return true;
+    if (claim.repositoryId?.toLowerCase() === needle) return true;
+    if (claim.checkoutPath && (claim.checkoutPath.toLowerCase() === needle || path.basename(claim.checkoutPath).toLowerCase() === needle)) return true;
   }
   return false;
 }
@@ -132,7 +211,7 @@ export function claimsOverlap(a, b) {
   return { overlaps: reasons.length > 0, reasons };
 }
 
-function mutateClaims(store, mutate) {
+function mutateClaims(store, mutate, nowMs = Date.now()) {
   for (;;) {
     const raw = store.read(initialClaimsState());
     const state = raw && typeof raw === 'object' && raw.schemaVersion === 1 && raw.claims && typeof raw.claims === 'object'
@@ -140,6 +219,7 @@ function mutateClaims(store, mutate) {
       : initialClaimsState();
     const result = mutate(state);
     if (result?.skipWrite) return result;
+    pruneClaimsState(state, nowMs);
     try {
       store.write(state);
       return result;
@@ -240,7 +320,7 @@ export function createClaim(store, input = {}, { now = Date.now } = {}) {
     }
     state.claims[claimId] = record;
     return { ok: true, blocked: false, claim: { ...record, active: true }, collisions };
-  });
+  }, nowMs);
 }
 
 export function renewClaim(store, claimId, { ttlSeconds, now = Date.now } = {}) {
@@ -261,7 +341,7 @@ export function renewClaim(store, claimId, { ttlSeconds, now = Date.now } = {}) 
     };
     state.claims[id] = next;
     return next;
-  });
+  }, nowMs);
   return { ok: true, claim: { ...claim, active: isClaimActive(claim, nowMs) } };
 }
 
@@ -277,19 +357,45 @@ export function releaseClaim(store, claimId, { now = Date.now } = {}) {
     const next = { ...existing, releasedAt: existing.releasedAt ?? iso };
     state.claims[id] = next;
     return next;
-  });
+  }, nowMs);
   return { ok: true, claim: { ...claim, active: false } };
+}
+
+export function releaseClaimsForSession(store, sessionId, { now = Date.now } = {}) {
+  const id = String(sessionId ?? '').trim();
+  if (!id) return { ok: true, sessionId: null, releasedCount: 0, releasedClaimIds: [], claims: [] };
+  const nowMs = typeof now === 'function' ? now() : now;
+  const iso = new Date(nowMs).toISOString();
+
+  const released = mutateClaims(store, state => {
+    const items = [];
+    for (const [claimId, existing] of Object.entries(state.claims)) {
+      if (existing.sessionId === id && isClaimActive(existing, nowMs)) {
+        const next = { ...existing, releasedAt: iso };
+        state.claims[claimId] = next;
+        items.push({ ...next, active: false });
+      }
+    }
+    return items.length ? items : { skipWrite: true, items: [] };
+  }, nowMs);
+  const claims = Array.isArray(released) ? released : [];
+  return {
+    ok: true,
+    sessionId: id,
+    releasedCount: claims.length,
+    releasedClaimIds: claims.map(c => c.claimId),
+    claims,
+  };
 }
 
 export function listClaims(store, filters = {}, { now = Date.now } = {}) {
   const nowMs = typeof now === 'function' ? now() : now;
   const raw = store.read(initialClaimsState());
   const all = Object.values(raw?.claims ?? {}).map(c => ({ ...c, active: isClaimActive(c, nowMs) }));
+  const hasRepoFilter = Boolean(filters.repo || filters.checkoutPath || filters.repositoryId);
   const filtered = all.filter(c => {
     if (!filters.all && !c.active) return false;
-    if (filters.repositoryId && c.repositoryId?.toLowerCase() !== filters.repositoryId.toLowerCase()) return false;
-    if (filters.checkoutPath && (!c.checkoutPath || path.resolve(c.checkoutPath) !== path.resolve(filters.checkoutPath))) return false;
-    if (filters.repo && !sameRepository(c, { repoName: filters.repo, repositoryId: filters.repo, checkoutPath: path.isAbsolute(filters.repo) ? filters.repo : null })) return false;
+    if (hasRepoFilter && !matchesClaimRepoFilter(c, filters)) return false;
     if (filters.sessionId && c.sessionId !== filters.sessionId) return false;
     if (filters.mode && c.mode !== filters.mode) return false;
     return true;
@@ -301,6 +407,37 @@ export function listClaims(store, filters = {}, { now = Date.now } = {}) {
     counts: { total: filtered.length, active: filtered.filter(c => c.active).length },
     claims: filtered,
   };
+}
+
+export function findActiveCollisions(claimsState, filters = {}, { now = Date.now } = {}) {
+  const nowMs = typeof now === 'function' ? now() : now;
+  const hasRepoFilter = Boolean(filters.repo || filters.checkoutPath || filters.repositoryId);
+  const active = Object.values(claimsState?.claims ?? []).filter(c =>
+    isClaimActive(c, nowMs) && (!hasRepoFilter || matchesClaimRepoFilter(c, filters))
+  );
+  const collisions = [];
+  for (let i = 0; i < active.length; i++) {
+    for (let j = i + 1; j < active.length; j++) {
+      const a = active[i];
+      const b = active[j];
+      if (a.sessionId && b.sessionId && a.sessionId === b.sessionId) continue;
+      const check = claimsOverlap(a, b);
+      if (check.overlaps) {
+        collisions.push({
+          repoName: a.repoName ?? b.repoName ?? null,
+          repositoryId: a.repositoryId ?? b.repositoryId ?? null,
+          checkoutPath: a.checkoutPath ?? b.checkoutPath ?? null,
+          reasons: check.reasons,
+          hasExclusiveGuard: a.mode === 'exclusive-guard' || b.mode === 'exclusive-guard',
+          claims: [
+            { claimId: a.claimId, sessionId: a.sessionId, harness: a.harness, node: a.node, mode: a.mode, scopeKind: a.scopeKind, paths: a.paths, branch: a.branch, objective: a.objective },
+            { claimId: b.claimId, sessionId: b.sessionId, harness: b.harness, node: b.node, mode: b.mode, scopeKind: b.scopeKind, paths: b.paths, branch: b.branch, objective: b.objective },
+          ],
+        });
+      }
+    }
+  }
+  return collisions;
 }
 
 export function checkClaims(store, query = {}, { now = Date.now } = {}) {
@@ -357,7 +494,13 @@ export function classifyWorktreeOwnership(gitRow = {}, { sessionsState = null, c
   const branchMatch = item => !gitRow.branch || !item.branch || item.branch === gitRow.branch;
   const liveOwners = sessionSummary.live.filter(branchMatch);
   const staleOwners = sessionSummary.stale.filter(branchMatch);
-  const activeClaims = claimSummary.active.filter(branchMatch);
+  const sessionMap = sessionsState?.sessions ?? {};
+  const claimOwnedByDeadSession = c => {
+    if (!c.sessionId || !sessionMap[c.sessionId]) return false;
+    const f = sessionFreshness(sessionMap[c.sessionId], now);
+    return f === 'ended' || f === 'expired';
+  };
+  const activeClaims = claimSummary.active.filter(c => branchMatch(c) && !claimOwnedByDeadSession(c));
 
   if (liveOwners.length || activeClaims.length) {
     return {

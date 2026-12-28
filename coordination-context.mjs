@@ -10,8 +10,9 @@ export const MAX_EXCERPT_LINES = 80;
 const SECRET_PATTERNS = [
   { re: /-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]+PRIVATE KEY-----/g, rep: '[REDACTED:PRIVATE_KEY]' },
   { re: /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b/gi, rep: 'Bearer [REDACTED:TOKEN]' },
-  { re: /\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AKIA[0-9A-Z]{16})\b/g, rep: '[REDACTED:KEY]' },
+  { re: /\b(sk-(?:live|test|proj)?-?[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|rk_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}|gh[pous]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|xai-[A-Za-z0-9_-]{16,}|tr_pat_[A-Za-z0-9_-]{16,})\b/g, rep: '[REDACTED:KEY]' },
   { re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, rep: '[REDACTED:JWT]' },
+  { re: /(https?:\/\/[^/\s:@]+:)([^/\s@]+)(@)/gi, rep: '$1[REDACTED]$3' },
   { re: /\b((?:api[_-]?key|secret|token|password|passwd|auth[_-]?token)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, rep: '$1[REDACTED]' },
 ];
 
@@ -22,12 +23,36 @@ export function redactSecrets(input) {
     text = text.replace(re, (...args) => {
       redactions++;
       if (typeof rep === 'string' && rep.includes('$1') && typeof args[1] === 'string') {
-        return rep.replace('$1', args[1]);
+        let out = rep.replace('$1', args[1]);
+        if (out.includes('$3') && typeof args[3] === 'string') out = out.replace('$3', args[3]);
+        return out;
       }
       return rep;
     });
   }
   return { text, redactions };
+}
+
+function truncateUtf8Bytes(str, maxBytes) {
+  const buf = Buffer.from(str, 'utf8');
+  if (buf.length <= maxBytes) return { text: str, truncated: false };
+  let end = maxBytes;
+  // Walk back past UTF-8 continuation bytes (10xxxxxx) to avoid splitting a multibyte codepoint
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end--;
+  // If buf[end] starts a multi-byte sequence whose full length exceeds maxBytes, exclude it too
+  if (end > 0 && end < buf.length) {
+    const lead = buf[end];
+    const seqLen = (lead & 0x80) === 0 ? 1
+      : (lead & 0xe0) === 0xc0 ? 2
+      : (lead & 0xf0) === 0xe0 ? 3
+      : (lead & 0xf8) === 0xf0 ? 4 : 1;
+    if (end + seqLen > maxBytes) {
+      // keep end as exclusive bound so incomplete lead byte is excluded
+    } else {
+      end += seqLen;
+    }
+  }
+  return { text: buf.subarray(0, end).toString('utf8'), truncated: true };
 }
 
 function boundExcerpt(text, { maxLines = MAX_EXCERPT_LINES, maxBytes = MAX_EXCERPT_BYTES } = {}) {
@@ -38,12 +63,9 @@ function boundExcerpt(text, { maxLines = MAX_EXCERPT_LINES, maxBytes = MAX_EXCER
     sliced = lines.slice(0, maxLines);
     truncated = true;
   }
-  let out = sliced.join('\n');
-  if (Buffer.byteLength(out, 'utf8') > maxBytes) {
-    out = Buffer.from(out, 'utf8').subarray(0, maxBytes).toString('utf8');
-    truncated = true;
-  }
-  return { text: out, truncated };
+  const joined = sliced.join('\n');
+  const bounded = truncateUtf8Bytes(joined, maxBytes);
+  return { text: bounded.text, truncated: truncated || bounded.truncated };
 }
 
 // Level 2: On-demand structured summary (metadata + active claims + recent messages + recent activity + receipts).

@@ -6,11 +6,28 @@ Project Manager is the sanctioned front door for project work. A caller hands it
 job → project manager → orchestrator → tracked until deployed + docs updated
 ```
 
+## Token-lean daily workflow (direct & agent execution)
+
+Inside a registered repository checkout, single-project commands automatically resolve the current repository from `process.cwd()`:
+
+```sh
+total-recall project-manager context                         # ~1k-token 5-doc task slice, deps, verify target & peer claims
+total-recall project-manager ready --parallel                # Unblocked tasks & concurrent disjoint-path execution waves
+total-recall project-manager summary                         # One-line brief with digests, progress & budget status
+total-recall project-manager doc --kind PRD --sections       # List ## headings and token sizes
+total-recall project-manager doc --kind PRD --section "3.2 Auth" --read
+total-recall project-manager log --action "Shipped X" --tick FEAT-01 --run-verify
+total-recall project-manager doctor --fix                    # Audit & repair budgets, post-Action-Log tasks & cycles
+total-recall project-manager compact --apply                 # Archive finished sections & older logs to history/<KIND>.md
+```
+
 ## Run the portfolio
 
 ```sh
-total-recall project-manager status --json
-total-recall project-manager plan
+total-recall project-manager status --compact --json         # Active-only portfolio JSON (~90% fewer tokens)
+total-recall project-manager status --here                   # Current checkout status + Git telemetry
+total-recall project-manager recommendations --limit 5
+total-recall project-manager plan --compact
 total-recall project-manager run --execute
 total-recall project-manager run --repo <repo> --project <name> --objective "<what to achieve>" --execute
 ```
@@ -68,7 +85,7 @@ Peers install it with `npx total-recall plugin install peer:<this-node>/project-
 ## Features
 
 - **Identifier**: `project-manager`
-- **Version**: 0.2.3
+- **Version**: 0.4.0
 - **Use case**: project management
 - **CLI Command**: `npx total-recall project-manager`
 

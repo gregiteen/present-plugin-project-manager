@@ -35,8 +35,14 @@ export function isExcludedWorkspace(repoPath, state = initialState()) {
   return names.includes(path.basename(path.resolve(String(repoPath))).toLowerCase());
 }
 
+export function isPersonalBrainPath(repoPath) {
+  if (!repoPath) return false;
+  const normalized = path.resolve(String(repoPath)).split(path.sep).join('/');
+  return normalized.includes('/.total-recall-global/brains/');
+}
+
 export function softwareRegistrations(registrations, state) {
-  return registrations.filter(row => !isExcludedWorkspace(row.path, state));
+  return registrations.filter(row => !isExcludedWorkspace(row.path, state) && !isPersonalBrainPath(row.path));
 }
 
 export function assertSingleRepoScope(brief) {

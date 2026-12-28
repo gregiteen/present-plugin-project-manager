@@ -5,8 +5,11 @@ import {
   createClaim,
   renewClaim,
   releaseClaim,
+  releaseClaimsForSession,
   listClaims,
   checkClaims,
+  findActiveCollisions,
+  pruneClaimsState,
   pathsOverlap,
   classifyWorktreeOwnership,
 } from '../coordination-claims.mjs';
@@ -181,4 +184,83 @@ test('attention-provider surfaces active claims and exclusive-guard warnings for
   const text = res.facts.join('\n');
   assert.match(text, /Exclusive-guard claim active/);
   assert.match(text, /Active work claims on this checkout: 1/);
+});
+
+test('Phase 6: globToRegex & pathsOverlap handle **, *, ? accurately without single-level false positives', () => {
+  assert.equal(pathsOverlap(['src/**/*.mjs'], ['src/a.mjs']), true);
+  assert.equal(pathsOverlap(['src/**/*.mjs'], ['src/deep/sub/a.mjs']), true);
+  assert.equal(pathsOverlap(['src/**/*.mjs'], ['src/deep/sub/a.txt']), false);
+  assert.equal(pathsOverlap(['src/*.mjs'], ['src/foo.txt']), false);
+  assert.equal(pathsOverlap(['src/*.mjs'], ['src/sub/a.mjs']), false);
+  assert.equal(pathsOverlap(['src/*.mjs'], ['src/a.mjs']), true);
+  assert.equal(pathsOverlap(['src/?.mjs'], ['src/a.mjs']), true);
+  assert.equal(pathsOverlap(['src/?.mjs'], ['src/ab.mjs']), false);
+  assert.equal(pathsOverlap(['src'], ['src/*.mjs']), true);
+  assert.equal(pathsOverlap(['*.mjs'], ['src/cli.mjs']), false);
+});
+
+test('Phase 6: listClaims({ repo }) matches claims with UUID repositoryId, releaseClaimsForSession cascades, and dead-session claims are ignored', () => {
+  const store = memoryStore();
+  const t0 = Date.parse('2026-12-25T10:00:00Z');
+  const repoUuid = '3fd11210-6cd0-4e14-babe-5edcb21c2460';
+
+  const c1 = createClaim(store, {
+    claimId: 'c-uuid-1',
+    sessionId: 'sess-a',
+    harness: 'agy',
+    node: 'macmini',
+    repositoryId: repoUuid,
+    repoName: 'tr-plugin-project-manager',
+    checkoutPath: '/repo/pm',
+    paths: 'cli.mjs',
+    ttlSeconds: 600,
+  }, { now: () => t0 });
+  const c2 = createClaim(store, {
+    claimId: 'c-uuid-2',
+    sessionId: 'sess-b',
+    harness: 'codex',
+    node: 'cloud',
+    repositoryId: repoUuid,
+    repoName: 'tr-plugin-project-manager',
+    checkoutPath: '/repo/pm',
+    paths: 'cli.mjs',
+    ttlSeconds: 600,
+  }, { now: () => t0 + 1000 });
+  assert.equal(c1.ok, true);
+  assert.equal(c2.ok, true);
+
+  // Filter by repo name even when claim has a UUID repositoryId
+  const byName = listClaims(store, { repo: 'tr-plugin-project-manager' }, { now: () => t0 + 2000 });
+  assert.equal(byName.counts.active, 2);
+
+  // Active cross-session collisions detected
+  const cols = findActiveCollisions(store.read(), { repo: 'tr-plugin-project-manager' }, { now: () => t0 + 2000 });
+  assert.equal(cols.length, 1);
+  assert.deepEqual(cols[0].reasons, ['paths']);
+
+  // classifyWorktreeOwnership ignores claims whose owning session has ended
+  const endedSessions = {
+    schemaVersion: 1,
+    sessions: {
+      'sess-a': { sessionId: 'sess-a', harness: 'agy', node: 'macmini', checkoutPath: '/repo/pm', status: 'ended', lastActivityAt: new Date(t0).toISOString(), ttlSeconds: 600 },
+      'sess-b': { sessionId: 'sess-b', harness: 'codex', node: 'cloud', checkoutPath: '/repo/pm', status: 'ended', lastActivityAt: new Date(t0).toISOString(), ttlSeconds: 600 },
+    },
+  };
+  const owner = classifyWorktreeOwnership(
+    { checkoutPath: '/repo/pm', repositoryId: repoUuid, dirty: true },
+    { sessionsState: endedSessions, claimsState: store.read(), now: t0 + 2000 }
+  );
+  assert.equal(owner.ownership, 'unclaimed');
+
+  // releaseClaimsForSession releases all active claims for sess-a only
+  const rel = releaseClaimsForSession(store, 'sess-a', { now: () => t0 + 3000 });
+  assert.equal(rel.releasedCount, 1);
+  assert.deepEqual(rel.releasedClaimIds, ['c-uuid-1']);
+  assert.equal(listClaims(store, { repo: 'tr-plugin-project-manager' }, { now: () => t0 + 4000 }).counts.active, 1);
+
+  // Retention pruning removes >7d old inactive claims while preserving active ones
+  const state = store.read();
+  const pruned = pruneClaimsState(state, t0 + 8 * 24 * 60 * 60 * 1000);
+  assert.equal(pruned, 2); // both expired/released after 8 days
+  assert.equal(Object.keys(state.claims).length, 0);
 });

@@ -17,16 +17,51 @@ const HIGH_SIGNAL_TYPES = new Set(['CONFLICT', 'BLOCKED', 'BREAKING_CHANGE', 'HA
 
 export const MAX_SUBJECT_CHARS = 160;
 export const MAX_BODY_BYTES = 4096;
+const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_RETAINED_HISTORICAL = 500;
 
 export const initialMessagesState = () => ({ schemaVersion: 1, messages: {} });
 
-function mutateMessages(store, mutate) {
+export function isMessageExpired(msg, now = Date.now()) {
+  if (!msg?.expiresAt) return false;
+  const exp = Date.parse(msg.expiresAt);
+  return Number.isFinite(exp) && exp <= now;
+}
+
+export function pruneMessagesState(state, nowMs = Date.now()) {
+  if (!state?.messages || typeof state.messages !== 'object') return 0;
+  const historical = [];
+  let removed = 0;
+  for (const [id, msg] of Object.entries(state.messages)) {
+    const inactive = msg.state === 'resolved' || isMessageExpired(msg, nowMs);
+    if (!inactive) continue;
+    const lastHist = msg.stateHistory?.[msg.stateHistory.length - 1]?.at;
+    const refMs = Date.parse(lastHist || msg.expiresAt || msg.createdAt);
+    if (!Number.isFinite(refMs) || nowMs - refMs > RETENTION_MS) {
+      delete state.messages[id];
+      removed++;
+    } else {
+      historical.push({ id, refMs });
+    }
+  }
+  if (historical.length > MAX_RETAINED_HISTORICAL) {
+    historical.sort((a, b) => a.refMs - b.refMs);
+    for (const item of historical.slice(0, historical.length - MAX_RETAINED_HISTORICAL)) {
+      delete state.messages[item.id];
+      removed++;
+    }
+  }
+  return removed;
+}
+
+function mutateMessages(store, mutate, nowMs = Date.now()) {
   for (;;) {
     const raw = store.read(initialMessagesState());
     const state = raw && typeof raw === 'object' && raw.schemaVersion === 1 && raw.messages && typeof raw.messages === 'object'
       ? { schemaVersion: 1, messages: { ...raw.messages } }
       : initialMessagesState();
     const result = mutate(state);
+    pruneMessagesState(state, nowMs);
     try {
       store.write(state);
       return result;
@@ -98,7 +133,7 @@ export function sendMessage(store, input = {}, { now = Date.now } = {}) {
 
   mutateMessages(store, state => {
     state.messages[messageId] = record;
-  });
+  }, nowMs);
 
   const escalationSuggested = toKind === 'operator' || (urgency === 'high' && (type === 'BLOCKED' || type === 'CONFLICT'));
   return { ok: true, message: record, escalationSuggested };
@@ -133,7 +168,7 @@ function transitionMessage(store, messageId, targetState, { actor = 'agent', not
     const next = { ...existing, state: targetState, stateHistory: history };
     state.messages[id] = next;
     return next;
-  });
+  }, nowMs);
   return { ok: true, message: updated };
 }
 
@@ -146,6 +181,11 @@ function matchesRepoTarget(msg, { checkoutPath, repositoryId, repoName }) {
   if (repositoryId && msg.repositoryId && msg.repositoryId.toLowerCase() === repositoryId.toLowerCase()) return true;
   if (checkoutPath && msg.checkoutPath && path.resolve(msg.checkoutPath) === path.resolve(checkoutPath)) return true;
   if (repoName && msg.repoName && msg.repoName.toLowerCase() === repoName.toLowerCase()) return true;
+  if (msg.to?.kind === 'worktree' && checkoutPath && msg.to.target) {
+    try {
+      if (path.resolve(msg.to.target) === path.resolve(checkoutPath)) return true;
+    } catch { /* ignore invalid target */ }
+  }
   if (msg.to?.kind === 'repo') {
     const t = msg.to.target.toLowerCase();
     if (repositoryId && t === repositoryId.toLowerCase()) return true;
@@ -160,6 +200,7 @@ export function listMessages(store, filters = {}, { now = Date.now } = {}) {
   const raw = store.read(initialMessagesState());
   const all = Object.values(raw?.messages ?? {});
   const filtered = all.filter(msg => {
+    if (!filters.includeExpired && isMessageExpired(msg, nowMs)) return false;
     if (filters.threadId && msg.threadId !== filters.threadId) return false;
     if (filters.type && msg.type !== String(filters.type).trim().toUpperCase()) return false;
     if (filters.urgency && msg.urgency !== String(filters.urgency).trim().toLowerCase()) return false;
@@ -174,19 +215,21 @@ export function listMessages(store, filters = {}, { now = Date.now } = {}) {
   });
   filtered.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   const unreadCount = filtered.filter(m => (STATE_ORDER[m.state] ?? 0) < STATE_ORDER.read).length;
+  const unresolvedCount = filtered.filter(m => m.state !== 'resolved').length;
   return {
     ok: true,
     generatedAt: new Date(nowMs).toISOString(),
-    counts: { total: filtered.length, unread: unreadCount },
+    counts: { total: filtered.length, unread: unreadCount, unresolved: unresolvedCount },
     messages: filtered,
   };
 }
 
 // Bounded untrusted-evidence summary for attention-provider.mjs (never returns raw message bodies).
-export function summarizeRepoMessages(messagesState, { checkoutPath, repositoryId = null, repoName = null } = {}) {
+export function summarizeRepoMessages(messagesState, { checkoutPath, repositoryId = null, repoName = null, now = Date.now() } = {}) {
   const all = Object.values(messagesState?.messages ?? {});
   const matched = all.filter(msg =>
     msg.state !== 'resolved' &&
+    !isMessageExpired(msg, now) &&
     (STATE_ORDER[msg.state] ?? 0) < STATE_ORDER.read &&
     matchesRepoTarget(msg, { checkoutPath, repositoryId, repoName })
   );
@@ -203,6 +246,43 @@ export function summarizeRepoMessages(messagesState, { checkoutPath, repositoryI
       from: m.from?.harness ? `${m.from.harness}@${m.from.node ?? 'node'}` : (m.from?.actor ?? 'peer'),
     })),
   };
+}
+
+async function defaultAlertsRunner(args, cwd) {
+  const [{ getPlugin }, { runPluginCommand }, { pluginExecutionEnabled }] = await Promise.all([
+    hostCore('plugin-loader'),
+    hostCore('plugin-runner'),
+    hostCore('plugin-state'),
+  ]);
+  const plugin = getPlugin('operator-alerts', cwd);
+  if (!plugin?.valid) throw new Error('Operator Alerts plugin is not installed or invalid.');
+  if (!pluginExecutionEnabled(plugin, { projectRoot: cwd })) {
+    throw new Error('Operator Alerts execution is disabled on this node.');
+  }
+  const reply = await runPluginCommand(plugin, { subcommand: 'send', args, cwd, projectRoot: cwd });
+  if (!reply.ok) throw new Error(reply.stderr || reply.output || 'Operator Alerts send failed.');
+  return { ok: true, output: reply.stdout ?? reply.output ?? '' };
+}
+
+export async function escalateToOperatorAlerts({
+  message,
+  cwd = process.cwd(),
+  runner = defaultAlertsRunner,
+} = {}) {
+  if (!message) return { attempted: false, delivered: false, reason: 'missing-message' };
+  const title = `[PM ${message.type}] ${message.subject}`.slice(0, 140);
+  const details = [
+    `Message: ${message.messageId}`,
+    `From: ${message.from?.harness || message.from?.actor || 'agent'}@${message.from?.node || 'node'}`,
+    `Target: ${message.to?.kind}:${message.to?.target}`,
+    message.body ? message.body.slice(0, 500) : '',
+  ].filter(Boolean).join('\n');
+  try {
+    const receipt = await runner(['--title', title, '--message', details], cwd);
+    return { attempted: true, delivered: true, receipt };
+  } catch (error) {
+    return { attempted: true, delivered: false, error: String(error?.message ?? error).slice(0, 300) };
+  }
 }
 
 async function defaultMetaharnessRunner(subcommand, args, cwd) {

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-
+import { archivedDoneCount, entryHasEvidence, measureDocs } from './doc-compaction.mjs';
+import { selectNextTask } from './task-graph.mjs';
 const lanes = ['in-progress', 'planned', 'backlog', 'blocked', 'completed'];
 const documents = ['AUDIT', 'PRD', 'ARCHITECTURE', 'DEVELOPMENT_PLAN', 'PROJECT_TRACKER'];
 
@@ -76,22 +77,15 @@ function trackerEvidence(markdown) {
       continue;
     }
     if (fence) continue;
-    const section = line.match(/^\s{0,3}#{1,6}\s+(.+)$/);
+    const section = line.match(/^\s{0,3}(#{1,6})\s+(.+)$/);
     if (section) {
-      heading = section[1];
-      actionLog = /^(?:\d+\.\s+)?Action Log\s*#*$/i.test(heading.trim());
+      heading = section[2];
+      if (section[1].length <= 2) {
+        actionLog = /^(?:\d+\.\s+)?Action Log\s*#*$/i.test(heading.trim());
+      }
     }
     if (actionLog) {
-      const positive = text => /\b(pass(?:ed|ing)?|verif(?:ied|ication)|deployed|shipped|completed)\b/i.test(text)
-        && !/\b(failed|unverified|pending|not verified)\b/i.test(text);
-      const fields = line.split(/(?<!\\)\|/).slice(1, -1).map(field => field.trim());
-      if (fields.length >= 5 && /^\d{4}-\d{2}-\d{2}/.test(fields[0]) && fields[4]) {
-        evidence ||= positive(fields[3]);
-      } else if (fields.length === 4 && /^\d{4}-\d{2}-\d{2}/.test(fields[0]) && fields[3]) {
-        evidence ||= positive(fields[3]);
-      } else if (/^\s*[-*]\s+(?:\*\*)?\d{4}-\d{2}-\d{2}/.test(line)) {
-        evidence ||= positive(line);
-      }
+      evidence ||= entryHasEvidence(line);
     }
     if (actionLog) continue;
     const task = line.match(/^\s*(?:[-+*]|\d+[.)])\s+\[([ xX/])\]\s+(.+?)\s*$/);
@@ -100,7 +94,7 @@ function trackerEvidence(markdown) {
   return { tasks, evidence, verification: tasks.filter(task => /verif|testing|quality gate|acceptance|readiness/i.test(task.heading)) };
 }
 
-function readSuite(folder, name, lane) {
+function readSuite(folder, name, lane, { source = 'git', storageRoot = null } = {}) {
   const files = new Map(directoryEntries(folder).filter(entry => entry.isFile()).map(entry => [entry.name.toUpperCase(), entry.name]));
   const normalizedName = name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const suite = {};
@@ -119,14 +113,17 @@ function readSuite(folder, name, lane) {
   const tracker = bodies.PROJECT_TRACKER ?? '';
   const { tasks, evidence, verification } = trackerEvidence(tracker);
   const pending = tasks.filter(task => !task.done);
-  const done = tasks.length - pending.length;
-  const percent = tasks.length > 0 ? Math.round((done / tasks.length) * 100) : (lane === 'completed' ? 100 : 0);
+  // Completed sections moved to history/ keep counting toward progress (PM-SLIM-01).
+  const archivedDone = archivedDoneCount(tracker);
+  const total = tasks.length + archivedDone;
+  const done = total - pending.length;
+  const percent = total > 0 ? Math.round((done / total) * 100) : (lane === 'completed' ? 100 : 0);
   const auditComplete = /^\s*(?:>\s*)?\**audit status\**\s*:\**\s*complete(?:\s|\*|$)/im.test(bodies.AUDIT ?? '');
   const missing = documents.filter(kind => !bodies[kind]?.trim());
   const verificationGaps = [];
   if (missing.length) verificationGaps.push(`missing ${missing.join(', ')}`);
   if (!auditComplete) verificationGaps.push('missing Audit Status: Complete');
-  if (tasks.length === 0) verificationGaps.push('no tracker tasks');
+  if (total === 0) verificationGaps.push('no tracker tasks');
   if (pending.length > 0) verificationGaps.push(`${pending.length} open task${pending.length === 1 ? '' : 's'}`);
   if (verification.length === 0) verificationGaps.push('no verification task heading');
   if (!evidence) verificationGaps.push('no verified Action Log entry');
@@ -160,9 +157,10 @@ function readSuite(folder, name, lane) {
     issue = 'needs-scope';
     reason = 'Project documents contain no scoped work.';
   }
-  return { folder, name, lane, state, reason, issue, suite, missing, verificationGaps, revision, documentDigest, verified, evidence,
+  return { folder, name, lane, source, storageRoot, state, reason, issue, suite, missing, verificationGaps, revision, documentDigest, verified, evidence,
     deployment: deploymentDecision(bodies),
-    tasks: { total: tasks.length, done, pending: pending.length, percent, next: pending[0]?.text ?? null } };
+    budget: (({ bytes, tokens, over }) => ({ bytes, tokens, over }))(measureDocs(bodies)),
+    tasks: { total, done, pending: pending.length, percent, next: selectNextTask(tracker) ?? pending[0]?.text ?? null } };
 }
 
 // Resolve a repository selector before inspecting project documents. The registry
@@ -210,19 +208,35 @@ export function discoverPortfolio(registrations, { repo, project } = {}) {
       row.path = realpathSync(row.path);
       if (seen.has(row.path)) continue;
       seen.add(row.path);
+      const scanProjectsRoot = (projectRoot, source, storageRoot) => {
+        directoryEntries(projectRoot);
+        for (const lane of lanes) {
+          for (const entry of directoryEntries(path.join(projectRoot, lane))) {
+            if (entry.name.startsWith('.') || (!entry.isDirectory() && !entry.isSymbolicLink())) continue;
+            if (project && project !== entry.name) continue;
+            const folder = path.join(projectRoot, lane, entry.name);
+            try {
+              row.projects.push(readSuite(folder, entry.name, lane, { source, storageRoot }));
+            } catch (error) {
+              row.projects.push({ name: entry.name, folder, lane, source, storageRoot, state: 'blocked', issue: 'invalid-folder', reason: error.message });
+            }
+          }
+        }
+      };
+
       const docsPath = path.join(row.path, 'docs');
-      const projectRoot = path.join(docsPath, 'projects');
       if (lstatSync(docsPath, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Project docs directory is a symbolic link');
-      directoryEntries(projectRoot);
-      for (const lane of lanes) {
-        for (const entry of directoryEntries(path.join(projectRoot, lane))) {
-          if (entry.name.startsWith('.') || (!entry.isDirectory() && !entry.isSymbolicLink())) continue;
-          if (project && project !== entry.name) continue;
-          const folder = path.join(projectRoot, lane, entry.name);
-          try {
-            row.projects.push(readSuite(folder, entry.name, lane));
-          } catch (error) {
-            row.projects.push({ name: entry.name, folder, lane, state: 'blocked', issue: 'invalid-folder', reason: error.message });
+      scanProjectsRoot(path.join(docsPath, 'projects'), 'git', row.path);
+
+      if (typeof registration.brainDir === 'string' && path.isAbsolute(registration.brainDir)) {
+        const brainStat = lstatSync(registration.brainDir, { throwIfNoEntry: false });
+        if (brainStat?.isDirectory() && !brainStat.isSymbolicLink()) {
+          const realBrain = realpathSync(registration.brainDir);
+          const vaultProjectsRoot = path.join(realBrain, 'project-docs');
+          const vpStat = lstatSync(vaultProjectsRoot, { throwIfNoEntry: false });
+          if (vpStat?.isSymbolicLink()) throw new Error('Vault project-docs directory is a symbolic link');
+          if (vpStat?.isDirectory()) {
+            scanProjectsRoot(vaultProjectsRoot, 'vault', realBrain);
           }
         }
       }

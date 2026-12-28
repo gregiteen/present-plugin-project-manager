@@ -44,3 +44,13 @@ test('stale, unavailable and malformed observations never claim clean current st
   const unknown=read({snapshot:{...snapshot,rows:[{...own,git:{state:'unavailable'}}]}});
   assert.match(unknown.facts.join(' '),/cleanliness unknown/);
 });
+
+test('Phase 6: peerFacts and active collisions still surface when observation snapshot lacks a row for projectRoot',()=>{
+  const claimsState={schemaVersion:1,claims:{
+    c1:{claimId:'c1',sessionId:'s1',harness:'agy',node:'mini',repositoryId:projectId,checkoutPath:root,scopeKind:'paths',mode:'advisory',paths:['cli.mjs'],expiresAt:new Date(now+60000).toISOString(),releasedAt:null},
+    c2:{claimId:'c2',sessionId:'s2',harness:'codex',node:'cloud',repositoryId:projectId,checkoutPath:root,scopeKind:'paths',mode:'advisory',paths:['cli.mjs'],expiresAt:new Date(now+60000).toISOString(),releasedAt:null},
+  }};
+  const missingRow=read({snapshot:{...snapshot,rows:[other]},claimsState});
+  assert.equal(missingRow.status,'not-observed');
+  assert.match(missingRow.facts.join('\n'),/Active claim collision\(s\) on this checkout: 1/);
+});

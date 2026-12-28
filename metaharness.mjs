@@ -59,6 +59,7 @@ function terminalEvidence(result, parent) {
 
 export function metaharnessClient(projectRoot = process.cwd()) {
   const jobs = () => loadPluginModule('meta-harness', 'background-dispatch', { projectRoot, activeRequired: true });
+  const submissionGuard = () => loadPluginModule('meta-harness', 'submission-guard', { projectRoot, activeRequired: true });
   // The meta-harness plugin owns this exact tracking-title helper so an interrupted
   // submission is recovered rather than resubmitted. Keep a local fallback for an
   // older plugin that does not export it yet.
@@ -91,8 +92,16 @@ export function metaharnessClient(projectRoot = process.cwd()) {
       if (maxTokens !== undefined && (!manual || !Number.isSafeInteger(maxTokens) || maxTokens < 1)) {
         throw new Error('Invalid objective token allowance');
       }
+      let handoff = null;
+      try {
+        const guard = await submissionGuard();
+        if (typeof guard?.issueProjectManagerHandoff === 'function') {
+          handoff = guard.issueProjectManagerHandoff({ title, cwd: repo.path });
+        }
+      } catch { /* test stub or older meta-harness plugin */ }
       const result = await command('orchestrate', [brief, '--title', title, '--cwd', repo.path,
         '--execute', '--background', '--gate', '--tier', 'full', '--auto-review',
+        ...(handoff?.ticketId ? ['--pm-handoff', handoff.ticketId] : []),
         ...(manual ? ['--manual', '--direct'] : []),
         ...(maxTokens !== undefined ? ['--max-tokens', String(maxTokens)] : [])], repo.path);
       if (result.background !== true || typeof result.job !== 'string' || !result.job) throw new Error('Metaharness did not confirm background dispatch');
