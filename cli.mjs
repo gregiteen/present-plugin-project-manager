@@ -450,16 +450,18 @@ export async function run(argv = []) {
     };
     if (['auto-advance', 'log', 'doc', 'compact', 'init-vault', 'verify', 'run', 'execute'].includes(subcommand) && selected.repo) assertNotHeld(selected.repo);
 
+    const hasLocalRegisteredRepos = () => registry().some(r => r.enabled && typeof r.path === 'string' && fs.existsSync(r.path));
     if (['session', 'claim', 'msg', 'board', 'runs', 'recommendations', 'execute', 'cto-status', 'learnings'].includes(subcommand)
         || (subcommand === 'run' && Boolean(values.execute))) {
       const firstAction = positionals[0] || 'list';
       const skipRemote = (subcommand === 'session' && firstAction === 'excerpt')
         || (subcommand === 'msg' && (firstAction === 'steer' || Boolean(values['to-job'])))
-        || (subcommand === 'learnings' && Boolean(values['receipts-json']));
+        || (subcommand === 'learnings' && Boolean(values['receipts-json']))
+        || ((subcommand === 'cto-status' || subcommand === 'recommendations') && hasLocalRegisteredRepos());
       if (!skipRemote) {
         const detected = selected.repo
           ? registry().find(r => r.path && (r.name === selected.repo || path.resolve(r.path) === path.resolve(String(selected.repo))))
-          : (['session', 'claim', 'execute', 'cto-status', 'learnings', 'run'].includes(subcommand)
+          : (['session', 'claim', 'execute'].includes(subcommand)
               ? detectCurrentRegisteredRepo(registry())
               : null);
         let canonicalRepo = typeof selected.repo === 'string' && !selected.repo.includes(path.sep) ? selected.repo : null;
@@ -469,6 +471,40 @@ export async function run(argv = []) {
           if (args[i] === '--here') continue;
           if (args[i] === '--checkout') { i++; continue; }
           strippedArgs.push(args[i]);
+        }
+        if (subcommand === 'execute' && !values.local) {
+          // Validate plan-first locally when the checkout exists on this client, and expand --id <recId>
+          // so Cloud can record the supervised run even when the checkout is not cloned on Cloud.
+          const localRepos = selected.repo ? tryDiscoverRepo(selected.repo) : (hasLocalRegisteredRepos() ? discover({}) : []);
+          if (localRepos.length) {
+            const localReport = currentPortfolioReport(portfolioReport(localRepos, store.read(initialState()), { identify, execution: metaharnessClient().availability() }));
+            let localRec = null;
+            if (values.id) {
+              const localLearnings = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'pm-cto-learnings'), 'project-manager').read(initialLearningsState());
+              const localRecs = buildRecommendations(localReport, { limit: 25, ignoreBoundaries: true, globalBrainDir: globalBrainDirFor(), learningsState: localLearnings });
+              localRec = localRecs.recommendations.find(item => item.id === values.id) || null;
+              if (!localRec) throw new Error(`Unknown recommendation id ${values.id}. Run recommendations --json first.`);
+              canonicalRepo = localRec.repo;
+              const idIdx = strippedArgs.indexOf('--id');
+              if (idIdx !== -1) strippedArgs.splice(idIdx, 2);
+              if (!strippedArgs.includes('--project')) strippedArgs.push('--project', localRec.project);
+              if (!strippedArgs.includes('--objective')) strippedArgs.push('--objective', localRec.title);
+              if (localRec.taskId && !strippedArgs.includes('--task')) strippedArgs.push('--task', localRec.taskId);
+            }
+            const tRepo = localRec?.repo || canonicalRepo;
+            const tProj = localRec?.project || selected.project;
+            const tObj = values.objective || localRec?.title;
+            const matchedLocalRepo = localReport.repositories.find(r => r.name === tRepo);
+            const matchedLocalProj = matchedLocalRepo?.projects?.find(p => p.name === tProj);
+            if (matchedLocalProj && tObj) {
+              assertPlannedWork({
+                project: matchedLocalProj,
+                taskId: values.task || localRec?.taskId,
+                objective: tObj,
+                allowPlanUpdate: Boolean(values['allow-plan-update']),
+              });
+            }
+          }
         }
         if (canonicalRepo && !strippedArgs.includes('--repo') && (subcommand !== 'run' || Boolean(selected.repo))) {
           strippedArgs.push('--repo', canonicalRepo);
@@ -604,19 +640,44 @@ export async function run(argv = []) {
       console.log(json ? JSON.stringify({ ok: true, runs: rows }) : `${rows.length} Project Manager run(s).`);
       return;
     }
+    const mergeCloudRunsIfAvailable = async (localRuns, filter = {}) => {
+      if (values.local) return { runs: localRuns, sync: null };
+      const remoteRuns = await syncCoordinationCommand({
+        subcommand: 'runs',
+        args: [
+          'list',
+          ...(filter.repo ? ['--repo', String(filter.repo)] : []),
+          ...(filter.project ? ['--project', String(filter.project)] : []),
+        ],
+        globalBrainDir: globalBrainDirFor(),
+        localOnly: Boolean(values.local),
+        timeoutMs: 10000,
+      });
+      if (!remoteRuns.forwarded || !Array.isArray(remoteRuns.payload?.runs)) {
+        return { runs: localRuns, sync: remoteRuns.sync ?? null };
+      }
+      const byId = new Map();
+      for (const r of localRuns) if (r?.runId) byId.set(r.runId, r);
+      for (const r of remoteRuns.payload.runs) if (r?.runId) byId.set(r.runId, r);
+      return { runs: [...byId.values()], sync: { mode: 'cloud', ok: true } };
+    };
     if (subcommand === 'recommendations') {
       const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
       const runsStore = new PluginStateStore(path.join(baseDir, 'pm-runs'), 'project-manager');
       const learningsState = new PluginStateStore(path.join(baseDir, 'pm-cto-learnings'), 'project-manager').read(initialLearningsState());
       const state = store.read(initialState());
-      const report = currentPortfolioReport(portfolioReport(discover(selected), state, { identify, execution: metaharnessClient().availability() }));
+      const repos = selected.repo ? tryDiscoverRepo(selected.repo) : discover({});
+      const report = currentPortfolioReport(portfolioReport(repos, state, { identify, execution: metaharnessClient().availability() }));
+      const merged = await mergeCloudRunsIfAvailable(listRuns(runsStore), {});
+      const awaitingHuman = merged.runs.filter(r => Boolean(r.needsHuman) || r.status === 'awaiting-human');
       const out = buildRecommendations(report, {
         limit: values.limit ? Number(values.limit) : 6,
         ignoreBoundaries: Boolean(values['ignore-boundaries']),
         globalBrainDir: globalBrainDirFor(),
         learningsState,
-        awaitingHumanRuns: needsHumanRuns(runsStore),
+        awaitingHumanRuns: awaitingHuman,
       });
+      if (merged.sync) out.sync = merged.sync;
       console.log(json ? JSON.stringify(out) : out.recommendations.map((r, i) => `${i + 1}. [${r.recommendedAction.toUpperCase()}] ${r.repo}/${r.project}: ${r.title} (${r.whyNow})`).join('\n') || 'No immediate recommendations.');
       return;
     }
@@ -629,7 +690,8 @@ export async function run(argv = []) {
       const mh = metaharnessClient();
       const availability = mh.availability();
       const state = store.read(initialState());
-      const report = currentPortfolioReport(portfolioReport(discover(selected), state, { identify, execution: availability }));
+      const repos = selected.repo ? tryDiscoverRepo(selected.repo) : discover({});
+      const report = currentPortfolioReport(portfolioReport(repos, state, { identify, execution: availability }));
       const recResult = buildRecommendations(report, { limit: 25, ignoreBoundaries: true, globalBrainDir: globalBrainDirFor(), learningsState, awaitingHumanRuns: needsHumanRuns(runsStore) });
       let rec = null;
       if (values.id) {
@@ -710,8 +772,11 @@ export async function run(argv = []) {
       const mh = metaharnessClient();
       const availability = mh.availability();
       const state = store.read(initialState());
-      const report = currentPortfolioReport(portfolioReport(discover(selected), state, { identify, execution: availability }));
-      const allRuns = listRuns(runsStore, { repo: selected.repo, project: selected.project });
+      const repos = selected.repo ? tryDiscoverRepo(selected.repo) : discover({});
+      const report = currentPortfolioReport(portfolioReport(repos, state, { identify, execution: availability }));
+      const localRuns = listRuns(runsStore, { repo: selected.repo, project: selected.project });
+      const merged = await mergeCloudRunsIfAvailable(localRuns, { repo: selected.repo, project: selected.project });
+      const allRuns = merged.runs;
       const activeRuns = allRuns.filter(r => ['queued', 'running', 'steering'].includes(r.status));
       const stalledRuns = allRuns.filter(r => ['stalled', 'failed', 'held'].includes(r.status));
       const awaitingHuman = allRuns.filter(r => Boolean(r.needsHuman) || r.status === 'awaiting-human');
@@ -721,6 +786,19 @@ export async function run(argv = []) {
         learningsState,
         awaitingHumanRuns: awaitingHuman,
       });
+      const cw = recs.calendarWindow || null;
+      const compactCalendarWindow = cw ? {
+        checkedAt: cw.checkedAt,
+        sources: cw.sources,
+        busyNow: cw.busyNow,
+        protectedNow: cw.protectedNow,
+        activeBoundaries: cw.activeBoundaries,
+        protectionReason: cw.protectionReason,
+        activeEvent: cw.activeEvent,
+        nextEvent: cw.nextEvent,
+        openWindowMinutes: cw.openWindowMinutes,
+        conflictCount: Array.isArray(cw.conflicts) ? cw.conflicts.length : 0,
+      } : null;
       const payload = {
         ok: true,
         generatedAt: new Date().toISOString(),
@@ -739,8 +817,9 @@ export async function run(argv = []) {
           ready: report.statusCounts?.find(s => s.status === 'ready')?.count ?? 0,
           complete: report.statusCounts?.find(s => s.status === 'complete')?.count ?? 0,
         },
-        calendarWindow: recs.calendarWindow,
+        calendarWindow: compactCalendarWindow,
         topRecommendation: recs.topThree?.[0] || null,
+        ...(merged.sync ? { sync: merged.sync } : {}),
       };
       console.log(json
         ? JSON.stringify(payload)
