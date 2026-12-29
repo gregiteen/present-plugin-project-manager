@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { archiveMatches } from './legacy-archive.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { closureChecklist, closureLabels, closureStates, compactEvidence, LOST_GRACE_MS } from './closure.mjs';
+import { closureChecklist, closureLabels, closureStates, compactEvidence, isPresentPluginRepo, LOST_GRACE_MS } from './closure.mjs';
 import { buildTaskContext, formatTaskContextHuman } from './context-slice.mjs';
 import { createRun, updateRun, listRuns, notifyTerminalRun } from './run-supervisor.mjs';
 import { estimateTaskEnvelope } from './cto-learnings.mjs';
@@ -114,6 +114,9 @@ export function projectBrief(repository, project, { objective = null, learningsS
     'Phase 2 — Improve the docs. Update the AUDIT, PRD, ARCHITECTURE, DEVELOPMENT_PLAN and PROJECT_TRACKER in place via `present project-manager doc --section` so they match the code and the scoped work, and record the change in the tracker Action Log. Record the deployment decision in the project documents on its own line: "Deploy: required", "Deploy: none", or "Deploy: authorized hold — <reason>". Land this documentation change before any source change.',
     'Orchestrator restrictions: strictly 1 repository and 1 bounded objective per job; never target operator-held workspaces; duplicate active or recently completed (<30m) submissions are rejected.',
     'Phase 3 — Work. Implement only against the improved plan. Complete the documented work you can verify. Run the configured verification and record actual commands, results, source identity and outstanding blockers in the tracker Action Log via `present project-manager log --checkout <repo> --action "..." --verification "..." --tick "<task>"`. Update checkboxes ([ ] -> [x]) and project docs on every step as work is verified.',
+    isPresentPluginRepo(repository)
+      ? 'Plugin repository requirement: whenever plugin runtime, CLI, or manifest code changes, update the plugin\'s declared SKILL.md (matching current subcommands and version) and, for non-brick plugins, its native Home UI (`ui.home` / `ui/chunks/`) in the same change, then verify with `present plugin-manager audit-skills --strict --json` and `present plugin-manager audit-lifecycle --path <repo> --json`.'
+      : '',
     'If phase 1 or phase 2 cannot finish, stop and report the blocker. Do not start phase 3.',
     'Move the project to completed only when the full suite, audit, work and final verification are complete. Use the repository-approved review and landing path. Keep explicit operator holds and release approvals in force.',
     'A Project Manager submission is not complete when the work is merely reported done. It closes only when the orchestrator result is ok and executed, the full gate passed with evidence, review completed and the landing is authorized and completed, these five documents record the shipped reality, and deployment is evidenced or explicitly held. Record the gate command and result, the reviewed landing commit and the deployment outcome in the tracker Action Log.',

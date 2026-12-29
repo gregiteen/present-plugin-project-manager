@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { closureChecklist, closureStates, compactEvidence, deployCheck, isPresentPluginRepo } from '../closure.mjs';
+import { projectBrief } from '../coordinator.mjs';
+import { auditProjectHealth } from '../doctor.mjs';
 
 const readyDocsProject = {
   name: 'EXAMPLE_PLUGIN',
@@ -98,4 +103,37 @@ test('closureChecklist enforces Cloudroom and healthVerified app deployment rece
     requireCloudroom: true,
   });
   assert.equal(unhealthyDeploy.state, closureStates.awaitingDeploy);
+});
+
+test('projectBrief injects plugin SKILL.md and Home UI co-update requirement for plugin repos only', () => {
+  const project = { name: 'DEMO', suite: {}, missing: [], tasks: { next: null } };
+  const pluginBrief = projectBrief({ name: 'tr-plugin-demo', path: '/tmp/tr-plugin-demo' }, project);
+  assert.match(pluginBrief, /Plugin repository requirement/);
+  assert.match(pluginBrief, /SKILL\.md/);
+  assert.match(pluginBrief, /Home UI/);
+
+  const appBrief = projectBrief({ name: 'portfolio-site', path: '/tmp/portfolio-site' }, project);
+  assert.doesNotMatch(appBrief, /Plugin repository requirement/);
+});
+
+test('auditProjectHealth flags plugin-skill-drift and plugin-home-missing in plugin repositories', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-doctor-plugin-sync-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'skills', 'demo'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({
+    id: 'demo',
+    name: 'Demo',
+    version: '0.1.0',
+    cli: { subcommands: [{ name: 'status' }, { name: 'new-op' }] },
+    skills: [{ id: 'demo', path: './skills/demo/SKILL.md' }],
+  }, null, 2));
+  fs.writeFileSync(path.join(dir, 'skills', 'demo', 'SKILL.md'), '---\nname: demo\n---\n# Demo\nRun `status`.\n');
+
+  const health = auditProjectHealth({
+    repo: { name: 'tr-plugin-demo', path: dir },
+    project: { name: 'DEMO', lane: 'in-progress', suite: {}, missing: [], deployment: { decision: 'none' }, tasks: { total: 1, pending: 1 } },
+  });
+  const codes = health.findings.map(f => f.code);
+  assert.ok(codes.includes('plugin-skill-drift'), `expected plugin-skill-drift in ${codes}`);
+  assert.ok(codes.includes('plugin-home-missing'), `expected plugin-home-missing in ${codes}`);
 });

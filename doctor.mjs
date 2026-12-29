@@ -233,6 +233,81 @@ export function auditProjectHealth({ repo, project, budgets = DOC_BUDGETS, learn
     findings.push(...detectContextBloatFindings(learningsState, repo.name));
   }
 
+  // Plugin skill & Home UI parity check when the repository is a Present plugin.
+  if (repo?.path) {
+    const manifestPath = path.join(repo.path, 'plugin.json');
+    if (fs.existsSync(manifestPath)) {
+      try {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        const skills = Array.isArray(manifest?.skills) ? manifest.skills : [];
+        if (!skills.length) {
+          findings.push({
+            severity: 'warn',
+            code: 'plugin-skill-missing',
+            fixable: false,
+            message: `Plugin manifest declares no skills[] entries; every plugin must ship and maintain its own SKILL.md.`,
+          });
+        } else {
+          let corpus = '';
+          let missingSkill = false;
+          for (const s of skills) {
+            const rel = typeof s?.path === 'string' ? s.path.trim() : '';
+            const full = rel ? path.resolve(repo.path, rel) : null;
+            if (!full || !fs.existsSync(full)) {
+              missingSkill = true;
+              continue;
+            }
+            const content = fs.readFileSync(full, 'utf8');
+            corpus += content + '\n';
+            const refDir = path.join(path.dirname(full), 'references');
+            if (fs.existsSync(refDir) && fs.statSync(refDir).isDirectory()) {
+              for (const rf of fs.readdirSync(refDir).filter(f => f.endsWith('.md'))) {
+                corpus += fs.readFileSync(path.join(refDir, rf), 'utf8') + '\n';
+              }
+            }
+          }
+          if (missingSkill) {
+            findings.push({
+              severity: 'warn',
+              code: 'plugin-skill-missing',
+              fixable: false,
+              message: `One or more declared manifest.skills files are missing on disk.`,
+            });
+          } else {
+            const subs = Array.isArray(manifest?.cli?.subcommands) ? manifest.cli.subcommands : [];
+            const undoc = subs
+              .filter(sub => typeof sub?.name === 'string' && sub.name.trim() && sub.hidden !== true)
+              .map(sub => sub.name.trim())
+              .filter(name => !new RegExp(`(?:^|[^a-zA-Z0-9_-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^a-zA-Z0-9_-])`).test(corpus));
+            if (undoc.length) {
+              findings.push({
+                severity: 'warn',
+                code: 'plugin-skill-drift',
+                fixable: false,
+                message: `Plugin SKILL.md omits declared CLI subcommand(s): ${undoc.join(', ')}. Update the plugin skill when plugin code changes.`,
+              });
+            }
+          }
+        }
+        const isBrick = Boolean(manifest?.brick === true || manifest?.kind === 'brick' || manifest?.type === 'brick' || manifest?.ui === false);
+        const isWorkflowHome = Boolean(manifest?.archetype === 'workflow-home' || (manifest?.workflowHome && typeof manifest.workflowHome === 'object'));
+        if (!isBrick && !isWorkflowHome) {
+          const homeId = typeof manifest?.ui?.home === 'string' ? manifest.ui.home.trim() : '';
+          const homeEl = homeId && Array.isArray(manifest?.ui?.elements) ? manifest.ui.elements.find(el => el?.id === homeId) : null;
+          const homeMod = typeof homeEl?.module === 'string' ? path.resolve(repo.path, homeEl.module.trim()) : null;
+          if (!homeId || !homeMod || !fs.existsSync(homeMod)) {
+            findings.push({
+              severity: 'warn',
+              code: 'plugin-home-missing',
+              fixable: false,
+              message: `Non-brick plugin is missing a valid declared ui.home module; update the plugin's native Home UI alongside plugin code.`,
+            });
+          }
+        }
+      } catch { /* malformed plugin.json handled by code-quality plugin-check */ }
+    }
+  }
+
   const errorCount = findings.filter(f => f.severity === 'error').length;
   const warnCount = findings.filter(f => f.severity === 'warn').length;
   return {
