@@ -567,15 +567,23 @@ export async function run(argv = []) {
           timeoutMs: syncTimeoutMs,
         });
         if (remote.forwarded) {
-          if (remote.exitCode) process.exitCode = remote.exitCode;
-          if (json) {
-            console.log(JSON.stringify(remote.payload));
-          } else if (remote.payload?.ok === false) {
-            console.error(formatRemoteCoordinationHuman(subcommand, firstAction, remote.payload));
-          } else {
-            console.log(formatRemoteCoordinationHuman(subcommand, firstAction, remote.payload));
+          const cloudMissingCheckout = subcommand === 'run'
+            && values.execute
+            && Boolean(values.objective)
+            && remote.payload?.ok === false
+            && /No enabled registered repository matches/i.test(String(remote.payload?.error || ''))
+            && discover(selected).length > 0;
+          if (!cloudMissingCheckout) {
+            if (remote.exitCode) process.exitCode = remote.exitCode;
+            if (json) {
+              console.log(JSON.stringify(remote.payload));
+            } else if (remote.payload?.ok === false) {
+              console.error(formatRemoteCoordinationHuman(subcommand, firstAction, remote.payload));
+            } else {
+              console.log(formatRemoteCoordinationHuman(subcommand, firstAction, remote.payload));
+            }
+            return;
           }
-          return;
         }
       }
     }
@@ -2286,9 +2294,10 @@ export async function run(argv = []) {
           })
         : null;
       try {
+        const allowOwningCheckoutRun = subcommand === 'run' && values.execute && Boolean(values.objective) && discover(selected).length > 0;
         result = await runPortfolio({ discover, store, metaharness: metaharnessClient(),
           signal: controller.signal, singlePass: subcommand === 'reconcile' || values.once || values.background,
-          scope: selected, identify, authorize: requireLocalTaskPlacement, reconcileCampaign: subcommand === 'reconcile',
+          scope: selected, identify, authorize: allowOwningCheckoutRun ? async () => {} : requireLocalTaskPlacement, reconcileCampaign: subcommand === 'reconcile',
           objective: values.objective ?? null,
           ...(bound !== undefined ? { maxTokens: Number(bound) } : {}),
           retryBlocked: values['retry-blocked'],
