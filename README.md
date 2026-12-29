@@ -62,7 +62,7 @@ Deploy: authorized hold — awaiting the release window
 
 Without one of those, a submission that has passed the gate and landed stays `awaiting-deploy`. A hold is reported as `held-for-authorization`; it satisfies the deploy item without pretending the deployment happened.
 
-Select the coordinator that has the registered checkouts and runs the Total Recall daemon. Place the plugin task there with `total-recall automations place project-manager --node <recorded-hostname> --task reconcile`. Run `run --execute`, `reconcile`, and `stop` on that node. Without a campaign the scheduler only reconciles existing job receipts. To arm automatic dispatch, invoke `run --execute --background` on the coordinator. `stop` pauses automatic dispatch and leaves in-flight jobs under Metaharness control.
+Select the coordinator that has the registered checkouts and runs the Present daemon. Place the plugin task there with `total-recall automations place project-manager --node <recorded-hostname> --task reconcile`. Run `run --execute`, `reconcile`, and `stop` on that node. Without a campaign the scheduler only reconciles existing job receipts. To arm automatic dispatch, invoke `run --execute --background` on the coordinator. `stop` pauses automatic dispatch and leaves in-flight jobs under Metaharness control.
 
 Each new submission first claims the project in the coordinator's SSSS portfolio ledger. An active project holds its repository across registered aliases. A scoped run checks receipts for those repositories, including sibling projects that hold a repository. Quota recovery, review, and an unresolved launch receipt keep that claim even after `stop` or `--retry-blocked`. Use the original job ID with `total-recall meta-harness watch <job-id> --json` to follow its outcome. When a launch has no confirmed job ID, the ledger retains its correlation title for later reconciliation.
 
@@ -74,7 +74,7 @@ When Metaharness is disabled, Project Manager preserves existing claims and decl
 
 ## Sharing
 
-Offer it to your other Total Recall nodes over the mesh:
+Offer it to your other Present nodes over the mesh:
 
 ```bash
 npx total-recall plugin share project-manager
@@ -91,7 +91,7 @@ Peers install it with `npx total-recall plugin install peer:<this-node>/project-
 
 ## Using this from an agent
 
-Hand Project Manager the objective: `run --repo <repo> --project <name> --objective "<what to achieve>" --execute`. Do not call `meta-harness orchestrate` directly for project work, and do not pick a harness or a model. Use `plan` to read the pending work before an authorized submission. Check `status` for job IDs, the current tracker state, the open closure items, and the reason a submission has not closed. Project Manager resolves the project, submits one brief, records the orchestration job ID and tracks it to deployed-and-documented closure. Project Manager uses the shared Total Recall registry, Auth-backed host UI, and Metaharness job records.
+Hand Project Manager the objective: `run --repo <repo> --project <name> --objective "<what to achieve>" --execute`. Do not call `meta-harness orchestrate` directly for project work, and do not pick a harness or a model. Use `plan` to read the pending work before an authorized submission. Check `status` for job IDs, the current tracker state, the open closure items, and the reason a submission has not closed. Project Manager resolves the project, submits one brief, records the orchestration job ID and tracks it to deployed-and-documented closure. Project Manager uses the shared Present registry, Auth-backed host UI, and Metaharness job records.
 
 ## Authoring generative UI
 
