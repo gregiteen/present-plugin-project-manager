@@ -36,10 +36,10 @@ export async function resolveCoordinationEndpoint({
   env = process.env,
   resolveToken = null,
 } = {}) {
-  if (localOnly || env?.TR_PM_NO_SYNC === '1' || env?.TR_PM_SYNC_HOP === '1') {
+  if (localOnly || env?.PRESENT_PM_NO_SYNC === '1' || env?.PRESENT_PM_SYNC_HOP === '1' || env?.TR_PM_NO_SYNC === '1' || env?.TR_PM_SYNC_HOP === '1') {
     return { enabled: false, mode: 'local', reason: 'local-only' };
   }
-  const rawUrl = String(env?.TR_PM_SERVER_URL || env?.TR_BRAIN || readBrainUrl(globalBrainDir) || '').trim();
+  const rawUrl = String(env?.PRESENT_PM_SERVER_URL || env?.PRESENT_BRAIN || env?.TR_PM_SERVER_URL || env?.TR_BRAIN || readBrainUrl(globalBrainDir) || '').trim();
   if (!rawUrl) {
     return { enabled: false, mode: 'local', reason: 'no-remote-configured' };
   }
@@ -52,12 +52,12 @@ export async function resolveCoordinationEndpoint({
   if (!['http:', 'https:'].includes(parsed.protocol)) {
     return { enabled: false, mode: 'local', reason: 'unsupported-protocol' };
   }
-  if (isLoopbackUrl(rawUrl) && env?.TR_PM_ALLOW_LOOPBACK_SYNC !== '1') {
+  if (isLoopbackUrl(rawUrl) && env?.PRESENT_PM_ALLOW_LOOPBACK_SYNC !== '1' && env?.TR_PM_ALLOW_LOOPBACK_SYNC !== '1') {
     return { enabled: false, mode: 'local', reason: 'loopback-server' };
   }
 
   let token = null;
-  const explicit = String(env?.TR_PAT || env?.TOTAL_RECALL_TOKEN || '').trim() || undefined;
+  const explicit = String(env?.PRESENT_PAT || env?.PRESENT_TOKEN || env?.TR_PAT || env?.TOTAL_RECALL_TOKEN || '').trim() || undefined;
   try {
     if (typeof resolveToken === 'function') {
       const res = await resolveToken({ explicit, url: parsed.origin, authBrainDir: globalBrainDir });
@@ -132,7 +132,8 @@ export async function syncCoordinationCommand({
     }
     const envelope = await response.json();
     const rawStdout = String(envelope?.stdout ?? envelope?.output ?? '').trim();
-    if (/Unknown option ['"]--local['"]/i.test(rawStdout) || /Unknown option ['"]--local['"]/i.test(String(envelope?.stderr || envelope?.error || ''))) {
+    const combinedErr = `${rawStdout}\n${String(envelope?.stderr || envelope?.error || '')}`;
+    if (/Unknown option ['"]--local['"]|Unknown Project Manager command|Unknown runs action/i.test(combinedErr)) {
       return {
         forwarded: false,
         sync: { mode: 'local-fallback', ok: false, reason: 'remote-plugin-upgrade-needed' },
@@ -211,6 +212,32 @@ export function formatRemoteCoordinationHuman(subcommand, action, payload) {
     if (payload.message) {
       return `Message [cloud] ${payload.message.messageId} (${payload.message.state}): ${payload.message.subject}`;
     }
+  }
+  if (subcommand === 'execute' && payload.run) {
+    return `Queued Project Manager run [cloud] ${payload.run.runId} for ${payload.run.repo}/${payload.run.project}: ${payload.run.objective}${payload.run.metaharnessJobId ? ` · job ${payload.run.metaharnessJobId}` : ''}`;
+  }
+  if (subcommand === 'runs') {
+    if (action === 'supervise') return `Supervised runs [cloud]: ${payload.actions?.length ?? 0} action(s), ${payload.awaitingHuman?.length ?? 0} awaiting human guidance.`;
+    if (action === 'needs-human') return `${payload.runs?.length ?? 0} run(s) need human guidance [cloud].`;
+    if ((action === 'update' || action === 'intake-system' || action === 'notify-terminal') && payload.run) {
+      return `Run [cloud] ${payload.run.runId} -> ${payload.run.status}.`;
+    }
+    return `${payload.runs?.length ?? 0} Project Manager run(s) [cloud].`;
+  }
+  if (subcommand === 'recommendations') {
+    const recs = payload.recommendations || [];
+    if (!recs.length) return 'No immediate recommendations [cloud].';
+    return recs.map((r, i) => `${i + 1}. [${String(r.recommendedAction || 'execute').toUpperCase()}] ${r.repo}/${r.project}: ${r.title} (${r.whyNow})`).join('\n');
+  }
+  if (subcommand === 'cto-status') {
+    return `CTO Status [cloud]: ${payload.runs?.active ?? 0} active run(s), ${payload.runs?.awaitingHuman ?? 0} awaiting human, ${payload.portfolio?.ready ?? 0} ready project(s)${payload.calendarWindow?.protectedNow ? ` · protected (${payload.calendarWindow.protectionReason})` : ''}.`;
+  }
+  if (subcommand === 'hygiene' && payload.totals) {
+    const t = payload.totals;
+    return `Fleet Hygiene [cloud]: ${t.scanned} scanned · ${t.clean} clean · ${t.pinOnlyDirty} pin-only · ${t.featureDirty} feature-dirty · ${t.mergedBranchesDeleted}/${t.mergedBranchesFound} merged route branches cleaned.`;
+  }
+  if (subcommand === 'learnings') {
+    return `CTO Learnings [cloud]: ${payload.totalIngested ?? payload.state?.receiptsIngested ?? 0} Metaharness receipts folded.`;
   }
   return JSON.stringify(payload);
 }

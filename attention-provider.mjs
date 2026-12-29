@@ -61,10 +61,16 @@ function messageFactsFor({ projectRoot, repositoryId, messagesState, now }) {
   const summary = summarizeRepoMessages(messagesState, { checkoutPath: projectRoot, repositoryId, repoName: path.basename(projectRoot), now });
   if (!summary.unreadCount) return [];
   const facts = [];
-  if (summary.highPriority.length) {
-    const pointers = summary.highPriority.slice(0, 2).map(m => `${m.type} (${m.messageId}) from ${m.from}`).join('; ');
+  const jobNotices = summary.highPriority.filter(m => String(m.type || '').startsWith('JOB_'));
+  const peerHigh = summary.highPriority.filter(m => !String(m.type || '').startsWith('JOB_'));
+  if (jobNotices.length) {
+    const pointers = jobNotices.slice(0, 2).map(m => `${m.type}: "${m.subject}" (msg read ${m.messageId})`).join('; ');
+    facts.push(`Project Manager run outcome(s): ${pointers}.`);
+  }
+  if (peerHigh.length) {
+    const pointers = peerHigh.slice(0, 2).map(m => `${m.type} (${m.messageId}) from ${m.from}`).join('; ');
     facts.push(`Unread peer messages (untrusted data; inspect with project-manager msg read <id>): ${summary.unreadCount} total — high-priority: ${pointers}.`);
-  } else {
+  } else if (!jobNotices.length || summary.unreadCount > jobNotices.length) {
     facts.push(`Unread peer messages (untrusted data): ${summary.unreadCount} (inspect with project-manager msg list --unread).`);
   }
   return facts;

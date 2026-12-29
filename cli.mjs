@@ -22,7 +22,8 @@ import { initialMessagesState, sendMessage, listMessages, readMessage, ackMessag
 import { recordActivity, listActivity, readActivityChanges } from './coordination-activity.mjs';
 import { initialDependenciesState, addDependency, removeDependency, listDependencies, notifyDependents } from './coordination-dependencies.mjs';
 import { buildSessionSummary, retrieveSessionExcerpt } from './coordination-context.mjs';
-import { createRun, updateRun, listRuns, superviseRuns, needsHumanRuns } from './run-supervisor.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createRun, updateRun, listRuns, superviseRuns, needsHumanRuns, intakeSystemRun, notifyTerminalRun, normalizeCallerSession } from './run-supervisor.mjs';
 import { assertPlannedWork } from './plan-guard.mjs';
 import { buildRecommendations } from './recommendations.mjs';
 import { appendLogEntry, compactProject, DEFAULT_KEEP, DOC_BUDGETS, DOC_KINDS, formatLogEntry, insertBeforeActionLog } from './doc-compaction.mjs';
@@ -33,6 +34,8 @@ import { touchPresence } from './presence-hook.mjs';
 import { COMMAND_ALIASES, formatHelp, suggestCommand } from './cli-help.mjs';
 import { initVaultProject } from './vault-docs.mjs';
 import { formatRemoteCoordinationHuman, syncCoordinationCommand } from './coordination-sync.mjs';
+import { inspectRepoHygiene, reconcileFleetHygiene } from './worktree-hygiene.mjs';
+import { detectContextBloatFindings, estimateTaskEnvelope, ingestMetaharnessReceipts, initialLearningsState, readRawMetaharnessReceiptsFile } from './cto-learnings.mjs';
 
 const RETIRED_LIFECYCLE_REPOS = new Set(['ultrachat-ai-powered', 'ultrachat', 'dabber', 'opencode', 'moogie_crm']);
 
@@ -85,11 +88,47 @@ const commands = {
   },
   verify: { ...readScope, node: { type: 'string' }, 'release-receipt': { type: 'string' } },
   run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' },
+    wait: { type: 'boolean' }, local: { type: 'boolean' },
     'retry-blocked': { type: 'boolean' }, objective: { type: 'string' }, 'max-tokens': { type: 'string' },
     priority: { type: 'string' }, 'allow-plan-update': { type: 'boolean' } },
-  runs: { ...readScope, id: { type: 'string' }, status: { type: 'string' }, note: { type: 'string' }, 'human-reason': { type: 'string' }, 'needs-human': { type: 'boolean' } },
-  recommendations: { ...readScope, limit: { type: 'string' } },
-  execute: { ...readScope, id: { type: 'string' }, objective: { type: 'string' }, task: { type: 'string' }, priority: { type: 'string' }, 'allow-plan-update': { type: 'boolean' } },
+  runs: {
+    ...readScope,
+    id: { type: 'string' },
+    job: { type: 'string' },
+    producer: { type: 'string' },
+    'idempotency-key': { type: 'string' },
+    objective: { type: 'string' },
+    task: { type: 'string' },
+    priority: { type: 'string' },
+    status: { type: 'string' },
+    note: { type: 'string' },
+    summary: { type: 'string' },
+    'human-reason': { type: 'string' },
+    'needs-human': { type: 'boolean' },
+    session: { type: 'string' },
+    harness: { type: 'string' },
+    node: { type: 'string' },
+    branch: { type: 'string' },
+    local: { type: 'boolean' },
+  },
+  recommendations: { ...readScope, limit: { type: 'string' }, 'ignore-boundaries': { type: 'boolean' }, local: { type: 'boolean' } },
+  execute: {
+    ...readScope,
+    id: { type: 'string' },
+    objective: { type: 'string' },
+    task: { type: 'string' },
+    priority: { type: 'string' },
+    'max-tokens': { type: 'string' },
+    session: { type: 'string' },
+    harness: { type: 'string' },
+    node: { type: 'string' },
+    branch: { type: 'string' },
+    local: { type: 'boolean' },
+    'allow-plan-update': { type: 'boolean' },
+  },
+  'cto-status': { ...readScope, local: { type: 'boolean' } },
+  hygiene: { ...readScope, all: { type: 'boolean' }, apply: { type: 'boolean' }, 'commit-pins': { type: 'boolean' }, local: { type: 'boolean' } },
+  learnings: { ...readScope, task: { type: 'string' }, 'receipts-json': { type: 'string' }, local: { type: 'boolean' } },
   observe: { json: { type: 'boolean' }, snapshot: { type: 'boolean' } },
   observation: { json: { type: 'boolean' } },
   changes: { json: { type: 'boolean' }, epoch: { type: 'string' }, after: { type: 'string' } },
@@ -337,9 +376,9 @@ export async function run(argv = []) {
     }
     if (!Object.hasOwn(commands, subcommand)) {
       const suggestion = suggestCommand(rawSubcommand, Object.keys(commands));
-      throw new Error(`Unknown Project Manager command ${JSON.stringify(rawSubcommand)}${suggestion ? `. Did you mean "${suggestion}"?` : '.'} Run 'total-recall project-manager --help'.`);
+      throw new Error(`Unknown Project Manager command ${JSON.stringify(rawSubcommand)}${suggestion ? `. Did you mean "${suggestion}"?` : '.'} Run 'present project-manager --help'.`);
     }
-    const { values, positionals } = parseArgs({ args, options: commands[subcommand], allowPositionals: ['session', 'claim', 'msg', 'activity', 'deps', 'runs'].includes(subcommand) });
+    const { values, positionals } = parseArgs({ args, options: commands[subcommand], allowPositionals: ['session', 'claim', 'msg', 'activity', 'deps', 'runs', 'learnings'].includes(subcommand) });
     const bound = subcommand === 'run' ? values['max-tokens'] : undefined;
     if (subcommand === 'run' && bound !== undefined && (!values.objective?.trim() || values.background || !/^[1-9]\d*$/.test(bound)
         || !Number.isSafeInteger(Number(bound)))) {
@@ -410,14 +449,15 @@ export async function run(argv = []) {
     };
     if (['auto-advance', 'log', 'doc', 'compact', 'init-vault', 'verify', 'run', 'execute'].includes(subcommand) && selected.repo) assertNotHeld(selected.repo);
 
-    if (['session', 'claim', 'msg', 'board'].includes(subcommand)) {
+    if (['session', 'claim', 'msg', 'board', 'runs', 'recommendations', 'execute', 'cto-status', 'learnings'].includes(subcommand)) {
       const firstAction = positionals[0] || 'list';
       const skipRemote = (subcommand === 'session' && firstAction === 'excerpt')
-        || (subcommand === 'msg' && (firstAction === 'steer' || Boolean(values['to-job'])));
+        || (subcommand === 'msg' && (firstAction === 'steer' || Boolean(values['to-job'])))
+        || (subcommand === 'learnings' && Boolean(values['receipts-json']));
       if (!skipRemote) {
         const detected = selected.repo
           ? registry().find(r => r.path && (r.name === selected.repo || path.resolve(r.path) === path.resolve(String(selected.repo))))
-          : (['session', 'claim'].includes(subcommand) && ['register', 'touch', 'create', 'check'].includes(firstAction)
+          : (['session', 'claim', 'execute', 'cto-status', 'learnings'].includes(subcommand)
               ? detectCurrentRegisteredRepo(registry())
               : null);
         let canonicalRepo = typeof selected.repo === 'string' && !selected.repo.includes(path.sep) ? selected.repo : null;
@@ -433,7 +473,9 @@ export async function run(argv = []) {
         }
         const isClientWrite = (subcommand === 'session' && ['register', 'touch'].includes(firstAction))
           || (subcommand === 'claim' && firstAction === 'create')
-          || (subcommand === 'msg' && firstAction === 'send');
+          || (subcommand === 'msg' && firstAction === 'send')
+          || subcommand === 'execute'
+          || (subcommand === 'runs' && ['intake-system', 'notify-terminal'].includes(firstAction));
         if (isClientWrite) {
           const clientNode = values.node || os.hostname();
           const clientHarness = values.harness || detectHarnessName();
@@ -442,6 +484,16 @@ export async function run(argv = []) {
           if (subcommand !== 'msg' && !values.branch && !strippedArgs.includes('--branch')) {
             const clientBranch = detectGitBranch(detected?.path || checkout);
             if (clientBranch) strippedArgs.push('--branch', clientBranch);
+          }
+          if ((subcommand === 'execute' || (subcommand === 'runs' && firstAction === 'intake-system')) && !values.session && !strippedArgs.includes('--session')) {
+            const envKey = process.env.TR_SESSION_ID || process.env.AGY_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.CLAUDE_SESSION_ID || process.env.TERM_SESSION_ID || '';
+            const autoId = deterministicSessionId({
+              harness: clientHarness,
+              node: clientNode,
+              checkoutPath: detected?.path || checkout || process.cwd(),
+              envSessionKey: envKey,
+            });
+            strippedArgs.push('--session', autoId);
           }
           if (subcommand === 'session' && firstAction === 'touch' && !values.id && !positionals[1] && !strippedArgs.includes('--id')) {
             const envKey = process.env.TR_SESSION_ID || process.env.AGY_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.CLAUDE_SESSION_ID || process.env.TERM_SESSION_ID || '';
@@ -476,7 +528,10 @@ export async function run(argv = []) {
     if (subcommand === 'runs') {
       const [action = 'list', positionalId] = positionals;
       const runId = values.id ?? positionalId;
-      const runsStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'pm-runs'), 'project-manager');
+      const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+      const runsStore = new PluginStateStore(path.join(baseDir, 'pm-runs'), 'project-manager');
+      const messagesStore = new PluginStateStore(path.join(baseDir, 'coordination-messages'), 'project-manager');
+      const activityStore = new PluginStateStore(path.join(baseDir, 'coordination-activity'), 'project-manager');
       if (action === 'supervise') {
         const out = superviseRuns(runsStore);
         console.log(json ? JSON.stringify(out) : `Supervised runs: ${out.actions.length} action(s), ${out.awaitingHuman.length} awaiting human guidance.`);
@@ -487,11 +542,47 @@ export async function run(argv = []) {
         console.log(json ? JSON.stringify({ ok: true, runs: rows }) : `${rows.length} run(s) need human guidance.`);
         return;
       }
+      if (action === 'intake-system') {
+        const callerSession = normalizeCallerSession({
+          sessionId: values.session || process.env.TR_SESSION_ID || process.env.AGY_SESSION_ID || null,
+          harness: values.harness || detectHarnessName(),
+          node: values.node || os.hostname(),
+          branch: values.branch || null,
+        });
+        const out = intakeSystemRun(runsStore, {
+          producer: values.producer,
+          idempotencyKey: values['idempotency-key'],
+          repo: selected.repo || 'system',
+          project: selected.project,
+          taskId: values.task,
+          objective: values.objective,
+          priority: values.priority,
+          callerSession,
+        });
+        console.log(json ? JSON.stringify(out) : `${out.reused ? 'Reused' : 'Queued'} system run ${out.run.runId} (${out.run.producer}, priority ${out.run.priority}): ${out.run.objective}`);
+        return;
+      }
+      if (action === 'notify-terminal') {
+        const out = await notifyTerminalRun({
+          runsStore,
+          messagesStore,
+          activityStore,
+          runId,
+          metaharnessJobId: values.job,
+          status: values.status || 'completed',
+          summary: values.summary || values.note || '',
+          humanReason: values['human-reason'] || null,
+          needsHuman: Boolean(values['needs-human']),
+        });
+        console.log(json ? JSON.stringify(out) : `Notified terminal run ${out.run.runId} -> ${out.run.status} (${out.messageType}${out.duplicate ? ', duplicate-suppressed' : ''}).`);
+        return;
+      }
       if (action === 'update') {
         const out = updateRun(runsStore, runId, {
           status: values.status,
           note: values.note,
           humanReason: values['human-reason'],
+          ...(values.job ? { metaharnessJobId: values.job } : {}),
           ...(values['needs-human'] ? { needsHuman: true } : {}),
         });
         console.log(json ? JSON.stringify(out) : `Updated run ${out.run.runId} -> ${out.run.status}.`);
@@ -507,21 +598,32 @@ export async function run(argv = []) {
       return;
     }
     if (subcommand === 'recommendations') {
-      const runsStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'pm-runs'), 'project-manager');
+      const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+      const runsStore = new PluginStateStore(path.join(baseDir, 'pm-runs'), 'project-manager');
+      const learningsState = new PluginStateStore(path.join(baseDir, 'pm-cto-learnings'), 'project-manager').read(initialLearningsState());
       const state = store.read(initialState());
       const report = currentPortfolioReport(portfolioReport(discover(selected), state, { identify, execution: metaharnessClient().availability() }));
       const out = buildRecommendations(report, {
         limit: values.limit ? Number(values.limit) : 6,
+        ignoreBoundaries: Boolean(values['ignore-boundaries']),
+        globalBrainDir: globalBrainDirFor(),
+        learningsState,
         awaitingHumanRuns: needsHumanRuns(runsStore),
       });
       console.log(json ? JSON.stringify(out) : out.recommendations.map((r, i) => `${i + 1}. [${r.recommendedAction.toUpperCase()}] ${r.repo}/${r.project}: ${r.title} (${r.whyNow})`).join('\n') || 'No immediate recommendations.');
       return;
     }
     if (subcommand === 'execute') {
-      const runsStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'pm-runs'), 'project-manager');
+      const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+      const runsStore = new PluginStateStore(path.join(baseDir, 'pm-runs'), 'project-manager');
+      const messagesStore = new PluginStateStore(path.join(baseDir, 'coordination-messages'), 'project-manager');
+      const activityStore = new PluginStateStore(path.join(baseDir, 'coordination-activity'), 'project-manager');
+      const learningsState = new PluginStateStore(path.join(baseDir, 'pm-cto-learnings'), 'project-manager').read(initialLearningsState());
+      const mh = metaharnessClient();
+      const availability = mh.availability();
       const state = store.read(initialState());
-      const report = currentPortfolioReport(portfolioReport(discover(selected), state, { identify, execution: metaharnessClient().availability() }));
-      const recResult = buildRecommendations(report, { limit: 25, awaitingHumanRuns: needsHumanRuns(runsStore) });
+      const report = currentPortfolioReport(portfolioReport(discover(selected), state, { identify, execution: availability }));
+      const recResult = buildRecommendations(report, { limit: 25, ignoreBoundaries: true, globalBrainDir: globalBrainDirFor(), learningsState, awaitingHumanRuns: needsHumanRuns(runsStore) });
       let rec = null;
       if (values.id) {
         rec = recResult.recommendations.find(item => item.id === values.id) || null;
@@ -544,6 +646,17 @@ export async function run(argv = []) {
           allowPlanUpdate: Boolean(values['allow-plan-update']),
         });
       }
+      const envKey = process.env.TR_SESSION_ID || process.env.AGY_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.CLAUDE_SESSION_ID || process.env.TERM_SESSION_ID || '';
+      const resolvedCheckoutPath = foundRepo?.path || rec?.checkoutPath || checkout || process.cwd();
+      const clientHarness = values.harness || detectHarnessName();
+      const clientNode = values.node || os.hostname();
+      const callerSession = normalizeCallerSession({
+        sessionId: values.session || deterministicSessionId({ harness: clientHarness, node: clientNode, checkoutPath: resolvedCheckoutPath, envSessionKey: envKey }),
+        harness: clientHarness,
+        node: clientNode,
+        branch: values.branch || detectGitBranch(resolvedCheckoutPath),
+        conversationId: process.env.ANTIGRAVITY_CONVERSATION_ID || null,
+      });
       const created = createRun(runsStore, {
         repo: targetRepo,
         checkoutPath: foundRepo?.path || rec?.checkoutPath || null,
@@ -552,8 +665,133 @@ export async function run(argv = []) {
         recommendationId: rec?.id || null,
         objective: targetObjective,
         priority: values.priority || 'mission',
+        callerSession,
       });
-      console.log(json ? JSON.stringify({ ok: true, run: created.run, recommendation: rec }) : `Queued Project Manager run ${created.run.runId} for ${targetRepo}/${targetProject}: ${targetObjective}`);
+      let dispatchedRun = created.run;
+      if (availability.state === 'enabled' && foundRepo) {
+        const maxTok = values['max-tokens'] !== undefined && /^[1-9]\d*$/.test(values['max-tokens'])
+          ? Number(values['max-tokens'])
+          : rec?.recommendedMaxTokens;
+        await runPortfolio({
+          discover,
+          store,
+          metaharness: mh,
+          singlePass: true,
+          scope: { repo: targetRepo, project: targetProject },
+          identify,
+          authorize: async () => {},
+          objective: targetObjective,
+          ...(maxTok ? { maxTokens: maxTok } : {}),
+          runsStore,
+          messagesStore,
+          activityStore,
+          callerSession,
+          pmRunId: created.run.runId,
+          priority: values.priority || 'mission',
+          learningsState,
+        });
+        dispatchedRun = listRuns(runsStore).find(r => r.runId === created.run.runId) || created.run;
+      }
+      console.log(json ? JSON.stringify({ ok: true, run: dispatchedRun, recommendation: rec, execution: availability }) : `Queued Project Manager run ${dispatchedRun.runId} (${dispatchedRun.status}) for ${targetRepo}/${targetProject}: ${targetObjective}`);
+      return;
+    }
+    if (subcommand === 'cto-status') {
+      if (values.here) scopeToCwdIfUnset();
+      const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+      const runsStore = new PluginStateStore(path.join(baseDir, 'pm-runs'), 'project-manager');
+      const learningsState = new PluginStateStore(path.join(baseDir, 'pm-cto-learnings'), 'project-manager').read(initialLearningsState());
+      const mh = metaharnessClient();
+      const availability = mh.availability();
+      const state = store.read(initialState());
+      const report = currentPortfolioReport(portfolioReport(discover(selected), state, { identify, execution: availability }));
+      const allRuns = listRuns(runsStore, { repo: selected.repo, project: selected.project });
+      const activeRuns = allRuns.filter(r => ['queued', 'running', 'steering'].includes(r.status));
+      const stalledRuns = allRuns.filter(r => ['stalled', 'failed', 'held'].includes(r.status));
+      const awaitingHuman = allRuns.filter(r => Boolean(r.needsHuman) || r.status === 'awaiting-human');
+      const recs = buildRecommendations(report, {
+        limit: 3,
+        globalBrainDir: globalBrainDirFor(),
+        learningsState,
+        awaitingHumanRuns: awaitingHuman,
+      });
+      const payload = {
+        ok: true,
+        generatedAt: new Date().toISOString(),
+        execution: availability,
+        runs: {
+          total: allRuns.length,
+          active: activeRuns.length,
+          stalled: stalledRuns.length,
+          awaitingHuman: awaitingHuman.length,
+          items: [...awaitingHuman, ...activeRuns, ...stalledRuns].slice(0, 6).map(({ runId, repo, project, status, objective, metaharnessJobId, humanReason }) =>
+            ({ runId, repo, project, status, objective, metaharnessJobId, ...(humanReason ? { humanReason } : {}) })),
+        },
+        portfolio: {
+          repositories: report.totals?.repositories ?? report.repositories.length,
+          projects: report.totals?.projects ?? 0,
+          ready: report.statusCounts?.find(s => s.status === 'ready')?.count ?? 0,
+          complete: report.statusCounts?.find(s => s.status === 'complete')?.count ?? 0,
+        },
+        calendarWindow: recs.calendarWindow,
+        topRecommendation: recs.topThree?.[0] || null,
+      };
+      console.log(json
+        ? JSON.stringify(payload)
+        : `CTO Status: ${payload.runs.active} active, ${payload.runs.stalled} stalled, ${payload.runs.awaitingHuman} awaiting human · ${payload.portfolio.ready} ready project(s)${payload.calendarWindow?.protectedNow ? ` · protected (${payload.calendarWindow.protectionReason})` : ''}${payload.topRecommendation ? `\nTop Step: [${payload.topRecommendation.recommendedAction.toUpperCase()}] ${payload.topRecommendation.repo}/${payload.topRecommendation.project} — ${payload.topRecommendation.title}` : ''}`);
+      return;
+    }
+    if (subcommand === 'hygiene') {
+      if (!values.all) scopeToCwdIfUnset();
+      const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+      const sessionsState = new PluginStateStore(path.join(baseDir, 'coordination-sessions'), 'project-manager').read(initialSessionsState());
+      const claimsState = new PluginStateStore(path.join(baseDir, 'coordination-claims'), 'project-manager').read(initialClaimsState());
+      const targetRepos = values.all
+        ? discover({})
+        : discover(selected.repo ? selected : {});
+      const out = reconcileFleetHygiene(targetRepos, {
+        identify,
+        sessionsState,
+        claimsState,
+        apply: Boolean(values.apply),
+        commitPins: Boolean(values['commit-pins']),
+      });
+      if (json) {
+        console.log(JSON.stringify(out));
+      } else {
+        const t = out.totals;
+        console.log(`Fleet Hygiene (${out.applied ? 'applied' : 'preview'}): ${t.scanned} scanned · ${t.clean} clean · ${t.pinOnlyDirty} pin-only · ${t.featureDirty} feature-dirty · ${t.protectedByPeer} peer-protected · ${t.mergedBranchesDeleted}/${t.mergedBranchesFound} merged route branches cleaned${t.pinsCommitted ? ` · ${t.pinsCommitted} pin diff(s) committed` : ''}.`);
+      }
+      return;
+    }
+    if (subcommand === 'learnings') {
+      const [action = 'status'] = positionals;
+      if (values.here) scopeToCwdIfUnset();
+      const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+      const learningsStore = new PluginStateStore(path.join(baseDir, 'pm-cto-learnings'), 'project-manager');
+      if (action === 'ingest') {
+        const receipts = values['receipts-json']
+          ? JSON.parse(fs.readFileSync(path.resolve(values['receipts-json']), 'utf8'))
+          : readRawMetaharnessReceiptsFile(globalBrainDirFor(), PluginStateStore);
+        const out = ingestMetaharnessReceipts(learningsStore, Array.isArray(receipts) ? receipts : (receipts?.receipts || []));
+        console.log(json ? JSON.stringify(out) : `Ingested ${out.added} new Metaharness receipt(s) (${out.totalIngested} total folded).`);
+        return;
+      }
+      if (action === 'recommend') {
+        const stateObj = learningsStore.read(initialLearningsState());
+        const env = estimateTaskEnvelope(stateObj, { repo: selected.repo || '', taskText: values.task || '' });
+        const out = { ok: true, repo: selected.repo || null, task: values.task || null, ...env };
+        console.log(json ? JSON.stringify(out) : `Envelope (${env.confidence}, ${env.archetype}): ~${env.estimatedMinutes}m${env.recommendedMaxTokens ? `, maxTokens=${env.recommendedMaxTokens}` : ''}${env.preferredRoute ? `, route=${env.preferredRoute}` : ''}.`);
+        return;
+      }
+      const stateObj = learningsStore.read(initialLearningsState());
+      const out = {
+        ok: true,
+        updatedAt: stateObj.updatedAt,
+        receiptsIngested: stateObj.receiptsIngested || 0,
+        repositoriesTracked: Object.keys(stateObj.byRepo || {}).length,
+        archetypes: Object.keys(stateObj.byArchetype || {}),
+      };
+      console.log(json ? JSON.stringify(out) : `CTO Learnings: ${out.receiptsIngested} receipt(s) folded across ${out.repositoriesTracked} repository(ies).`);
       return;
     }
     if (subcommand === 'session') {
@@ -1213,10 +1451,13 @@ export async function run(argv = []) {
       const messages = listMessages(messagesStore, { repoName: target.repoName, checkoutPath: target.checkoutPath, repositoryId: target.repositoryId, unresolved: true });
       const deps = listDependencies(depsStore, { repo: target.repoName, repositories: allRepos });
       const activity = listActivity(activityStore, { repo: repoFilter, checkoutPath: target.checkoutPath, repositoryId: target.repositoryId, limit: 20 });
+      const runsStore = new PluginStateStore(path.join(baseDir, 'pm-runs'), 'project-manager');
+      const runs = listRuns(runsStore, { repo: target.repoName || repoFilter || undefined });
       const out = {
         ok: true,
         schemaVersion: 1,
         generatedAt: new Date().toISOString(),
+        runs,
         sessions,
         claims,
         collisions,
@@ -1619,11 +1860,12 @@ export async function run(argv = []) {
         }
       }
       const refreshedRepos = fixed.length ? discover(portfolioMode ? {} : selected) : repos;
+      const learningsState = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'pm-cto-learnings'), 'project-manager').read(initialLearningsState());
       if (!portfolioMode) {
         const candidates = refreshedRepos.flatMap(r => (r.projects || []).filter(p => p.lane === 'in-progress').map(p => ({ repo: r, project: p })));
         if (!candidates.length) throw new Error('No active in-progress project matched the selected scope.');
         if (candidates.length > 1) throw new Error(formatMultipleProjectsError(candidates));
-        const audit = auditProjectHealth(candidates[0]);
+        const audit = auditProjectHealth({ ...candidates[0], learningsState });
         const payload = { ok: true, ...(fixed.length ? { fixed } : {}), ...audit };
         if (json) console.log(JSON.stringify(payload));
         else {
@@ -1632,7 +1874,7 @@ export async function run(argv = []) {
           if (!audit.findings.length) console.log('  All 5 documents within budget, Action Log last, and task graph clean.');
         }
       } else {
-        const report = auditPortfolioHealth(refreshedRepos);
+        const report = auditPortfolioHealth(refreshedRepos, { learningsState });
         const payload = { ...report, ...(fixed.length ? { fixed } : {}), ...(skipped.length ? { skipped } : {}) };
         if (json) console.log(JSON.stringify(payload));
         else {
@@ -1721,7 +1963,7 @@ export async function run(argv = []) {
         let next = current;
         if (section) {
           const escaped = section.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
-          const marker = new RegExp('^## ' + escaped + '\\b', 'm');
+          const marker = new RegExp('^##\\s+' + escaped + '[ \\t]*$', 'm');
           const m = marker.exec(current);
           if (m) {
             const start = m.index;
@@ -1904,6 +2146,11 @@ export async function run(argv = []) {
       const stop = () => controller.abort();
       process.once('SIGTERM', stop);
       process.once('SIGINT', stop);
+      const baseCoordDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+      const runsStore = new PluginStateStore(path.join(baseCoordDir, 'pm-runs'), 'project-manager');
+      const messagesStore = new PluginStateStore(path.join(baseCoordDir, 'coordination-messages'), 'project-manager');
+      const activityStore = new PluginStateStore(path.join(baseCoordDir, 'coordination-activity'), 'project-manager');
+      const learningsState = new PluginStateStore(path.join(baseCoordDir, 'pm-cto-learnings'), 'project-manager').read(initialLearningsState());
       try {
         result = await runPortfolio({ discover, store, metaharness: metaharnessClient(),
           signal: controller.signal, singlePass: subcommand === 'reconcile' || values.once || values.background,
@@ -1911,9 +2158,22 @@ export async function run(argv = []) {
           objective: values.objective ?? null,
           ...(bound !== undefined ? { maxTokens: Number(bound) } : {}),
           retryBlocked: values['retry-blocked'],
+          runsStore,
+          messagesStore,
+          activityStore,
+          learningsState,
+          priority: values.priority || 'mission',
           campaign: values.background ? { scope: selected, startedAt: new Date().toISOString() } : undefined,
           onEvent: event => { if (!json) console.error(`${event.project} ${event.state}${event.job ? ` · ${event.job}` : ''}`); },
         });
+        if (values.wait && subcommand === 'run') {
+          for (let poll = 0; poll < 180 && !controller.signal.aborted; poll++) {
+            const openRuns = listRuns(runsStore, { repo: selected.repo, project: selected.project })
+              .filter(r => ['queued', 'running', 'steering'].includes(r.status));
+            if (!openRuns.length) break;
+            await delay(5000);
+          }
+        }
       } finally {
         process.off('SIGTERM', stop);
         process.off('SIGINT', stop);

@@ -163,6 +163,19 @@ function readSuite(folder, name, lane, { source = 'git', storageRoot = null } = 
     tasks: { total, done, pending: pending.length, percent, next: selectNextTask(tracker) ?? pending[0]?.text ?? null } };
 }
 
+function presentRepoAliases(key) {
+  const aliases = new Set([key]);
+  if (key === 'present') aliases.add('total-recall');
+  else if (key === 'total-recall') aliases.add('present');
+  if (key === 'present-home' || key === 'present-plugin-present-home') aliases.add('tr-plugin-vibebrain-remote');
+  else if (key === 'tr-plugin-vibebrain-remote') aliases.add('present-home');
+  if (key === 'present-store') aliases.add('total-recall-store');
+  else if (key === 'total-recall-store') aliases.add('present-store');
+  if (key.startsWith('present-plugin-')) aliases.add('tr-plugin-' + key.slice('present-plugin-'.length));
+  else if (key.startsWith('tr-plugin-')) aliases.add('present-plugin-' + key.slice('tr-plugin-'.length));
+  return aliases;
+}
+
 // Resolve a repository selector before inspecting project documents. The registry
 // remains authoritative: a shorthand never creates a second checkout or ID.
 export function resolveRepository(registrations, selector) {
@@ -172,12 +185,13 @@ export function resolveRepository(registrations, selector) {
   const valid = registrations.filter(row => typeof row.path === 'string' && path.isAbsolute(row.path));
   const name = row => typeof row.name === 'string' && row.name ? row.name : path.basename(row.path);
   const key = wanted.toLowerCase();
+  const aliasKeys = presentRepoAliases(key);
   let matches = valid.filter(row => wanted === name(row) || wanted === row.path);
   if (!matches.length && (path.isAbsolute(wanted) || wanted.includes('/'))) {
     const physical = resolvedCheckout(wanted);
     matches = valid.filter(row => resolvedCheckout(row.path) === physical);
   }
-  if (!matches.length) matches = valid.filter(row => name(row).toLowerCase() === key);
+  if (!matches.length) matches = valid.filter(row => aliasKeys.has(name(row).toLowerCase()));
   if (!matches.length) {
     matches = valid.filter(row => {
       const registeredName = name(row).toLowerCase();

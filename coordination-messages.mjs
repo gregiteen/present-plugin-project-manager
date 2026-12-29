@@ -4,16 +4,24 @@ import path from 'node:path';
 import { hostCore } from './host.mjs';
 import { recordActivity } from './coordination-activity.mjs';
 
+export const JOB_MESSAGE_TYPES = Object.freeze([
+  'JOB_COMPLETED', 'JOB_FAILED', 'JOB_STALLED', 'JOB_HELD', 'JOB_NEEDS_HUMAN',
+]);
+
 export const MESSAGE_TYPES = Object.freeze([
   'FYI', 'QUESTION', 'BLOCKED', 'INTENT', 'CONFLICT',
   'HANDOFF', 'READY', 'REVIEW', 'BREAKING_CHANGE', 'RELEASED',
+  ...JOB_MESSAGE_TYPES,
 ]);
 const TYPE_SET = new Set(MESSAGE_TYPES);
 const URGENCY_SET = new Set(['normal', 'high']);
 const TARGET_KINDS = new Set(['session', 'repo', 'project', 'worktree', 'operator', 'job']);
 const STEER_MODES = new Set(['reply', 'goal', 'interrupt']);
 const STATE_ORDER = Object.freeze({ sent: 0, delivered: 1, read: 2, acknowledged: 3, resolved: 4 });
-const HIGH_SIGNAL_TYPES = new Set(['CONFLICT', 'BLOCKED', 'BREAKING_CHANGE', 'HANDOFF']);
+const HIGH_SIGNAL_TYPES = new Set([
+  'CONFLICT', 'BLOCKED', 'BREAKING_CHANGE', 'HANDOFF',
+  'JOB_COMPLETED', 'JOB_FAILED', 'JOB_STALLED', 'JOB_HELD', 'JOB_NEEDS_HUMAN',
+]);
 
 export const MAX_SUBJECT_CHARS = 160;
 export const MAX_BODY_BYTES = 4096;

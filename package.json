@@ -1,8 +1,12 @@
 {
   "name": "tr-plugin-project-manager",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gregiteen/present-plugin-project-manager.git"
+  },
   "files": [
     "*.mjs",
     "plugin.json",
@@ -23,7 +27,7 @@
     "@gregiteen/ssss-cli": "0.18.0"
   },
   "devDependencies": {
-    "total-recall-brain": "3.52.45"
+    "total-recall-brain": "3.52.46"
   },
   "license": "MIT",
   "packageManager": "pnpm@12.29.0"

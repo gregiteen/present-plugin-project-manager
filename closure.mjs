@@ -13,6 +13,9 @@
  * reason. Nothing here may return `complete` on partial evidence.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+
 export const closureStates = Object.freeze({
   complete: 'complete',
   awaitingOrchestration: 'awaiting-orchestration',
@@ -74,6 +77,15 @@ function pick(value, fields) {
 
 const LANDS = ['verified', 'commit', 'remote', 'branch', 'noChanges', 'alreadyLanded'];
 
+export function isPresentPluginRepo(repoOrPath) {
+  if (!repoOrPath) return false;
+  const repoPath = typeof repoOrPath === 'string' ? repoOrPath : repoOrPath.path;
+  const repoName = typeof repoOrPath === 'string' ? path.basename(repoOrPath) : (repoOrPath.name || path.basename(repoPath || ''));
+  if (/^(?:tr-plugin-|present-plugin-)/i.test(String(repoName || ''))) return true;
+  if (repoPath && fs.existsSync(path.join(repoPath, 'plugin.json'))) return true;
+  return false;
+}
+
 /**
  * Keep only what the checklist reads, so a ledger attempt can carry its evidence
  * and the closure can be re-evaluated later against current project documents.
@@ -83,11 +95,13 @@ export function compactEvidence(evidence) {
   const entry = value => ({
     ...pick(value, ['ok', 'executed', 'error', 'failureKind', 'publication']),
     ...(value?.gate ? { gate: pick(value.gate, ['passed', 'tier', 'summary']) } : {}),
+    ...(value?.cloudroom ? { cloudroom: pick(value.cloudroom, ['passed', 'sessionId', 'summary']) } : {}),
     ...(value?.review ? { review: { ...pick(value.review, ['ok', 'error']),
       ...(value.review.review ? { review: pick(value.review.review, ['verdict', 'summary']) } : {}) } } : {}),
     ...(value?.landing ? { landing: pick(value.landing, LANDS) } : {}),
-    ...(value?.deployment ? { deployment: pick(value.deployment, ['ok', 'url', 'target', 'environment', 'error']) } : {}),
+    ...(value?.deployment ? { deployment: pick(value.deployment, ['ok', 'url', 'target', 'environment', 'healthVerified', 'imageDigest', 'error']) } : {}),
     ...(value?.release ? { release: pick(value.release, ['verified', 'package', 'version', 'commit']) } : {}),
+    ...(value?.pluginStore ? { pluginStore: pick(value.pluginStore, ['auditVisibility', 'auditLifecycle', 'published', 'shared', 'meshParity', 'sha256', 'nodes', 'version']) } : {}),
   });
   return { ...entry(root), subtasks: (Array.isArray(root.subtasks) ? root.subtasks : []).map(entry) };
 }
@@ -118,12 +132,23 @@ function orchestratorCheck(entries) {
   return item('orchestrator', 'passed', 'The orchestrator recorded terminal success for this submission.');
 }
 
-function gateCheck(entries) {
+function gateCheck(entries, { requireCloudroom = false } = {}) {
   const gates = collect(entries, 'gate');
+  const cloudrooms = collect(entries, 'cloudroom');
+  if (requireCloudroom || cloudrooms.length) {
+    const failedCr = cloudrooms.find(c => c.passed === false);
+    if (failedCr) {
+      return item('gate', 'pending', failedCr.summary || 'Cloudroom verification failed.');
+    }
+    if (requireCloudroom && !cloudrooms.some(c => c.passed === true)) {
+      return item('gate', 'pending', 'Cloudroom verification required and no passing Cloudroom receipt is recorded.');
+    }
+  }
   const passed = gates.filter(gate => gate.passed === true);
   if (passed.length) {
     const tier = passed.find(gate => gate.tier)?.tier ?? 'full';
-    return item('gate', 'passed', `The ${tier} gate passed.`);
+    const crNote = cloudrooms.some(c => c.passed === true) ? ' (Cloudroom verified)' : '';
+    return item('gate', 'passed', `The ${tier} gate passed${crNote}.`);
   }
   if (gates.length) {
     return item('gate', 'pending', gates.find(gate => gate.passed !== true)?.summary
@@ -187,19 +212,7 @@ export function docsCheck(project, attempt = {}) {
 }
 
 /** Deployment closes on recorded evidence, or on an authorized hold, or on a recorded "none". */
-export function deployCheck(project, entries) {
-  const deployments = collect(entries, 'deployment').filter(entry => entry.ok !== false);
-  if (deployments.length) {
-    const [first] = deployments;
-    return item('deploy', 'passed', first.url || first.target || first.environment
-      ? `Deployed to ${first.url || first.target || first.environment}.`
-      : 'The orchestrator recorded deployment evidence.');
-  }
-  const releases = collect(entries, 'release').filter(entry => entry.verified === true);
-  if (releases.length) {
-    const [first] = releases;
-    return item('deploy', 'passed', `Release ${[first.package, first.version].filter(Boolean).join('@') || 'artifact'} verified as published.`);
-  }
+export function deployCheck(project, entries, { isPluginRepo = false } = {}) {
   const decision = project?.deployment ?? null;
   const hold = decision?.hold
     ?? (project?.issue === 'on-hold' ? { reason: project.reason ?? 'The project documents mark this work on hold.' } : null);
@@ -208,6 +221,42 @@ export function deployCheck(project, entries) {
   }
   if (decision?.decision === 'none') {
     return item('deploy', 'not-required', 'The project documents record that no deployment is required.');
+  }
+
+  const pluginRecords = collect(entries, 'pluginStore');
+  if (isPluginRepo || pluginRecords.length) {
+    if (!pluginRecords.length) {
+      return item('deploy', 'pending', 'Present plugin closure requires Plugin Store publish, share, audit-visibility, audit-lifecycle, and 3-node Mesh digest parity.');
+    }
+    const merged = Object.assign({}, ...pluginRecords);
+    const missingSteps = [];
+    if (merged.auditVisibility !== true) missingSteps.push('audit-visibility');
+    if (merged.auditLifecycle !== true) missingSteps.push('audit-lifecycle');
+    if (merged.published !== true) missingSteps.push('publish');
+    if (merged.shared !== true) missingSteps.push('share');
+    if (merged.meshParity !== true) missingSteps.push('mesh-parity');
+    if (missingSteps.length) {
+      return item('deploy', 'pending', `Plugin Store lifecycle incomplete (missing: ${missingSteps.join(', ')}).`);
+    }
+    return item('deploy', 'passed', `Plugin Store verified (${merged.version ? `v${merged.version} ` : ''}${merged.sha256 ? `sha256:${String(merged.sha256).slice(0, 12)} ` : ''}published, shared, and mesh-synced).`);
+  }
+
+  const deployments = collect(entries, 'deployment').filter(entry => entry.ok !== false && entry.healthVerified !== false);
+  if (deployments.length) {
+    const [first] = deployments;
+    const digestNote = first.imageDigest ? ` [${String(first.imageDigest).slice(0, 19)}]` : '';
+    return item('deploy', 'passed', first.url || first.target || first.environment
+      ? `Deployed to ${first.url || first.target || first.environment}${digestNote}.`
+      : 'The orchestrator recorded deployment evidence.');
+  }
+  const failedDeploy = collect(entries, 'deployment').find(entry => entry.ok === false || entry.healthVerified === false);
+  if (failedDeploy) {
+    return item('deploy', 'pending', failedDeploy.error || 'Deployment health or receipt verification failed.');
+  }
+  const releases = collect(entries, 'release').filter(entry => entry.verified === true);
+  if (releases.length) {
+    const [first] = releases;
+    return item('deploy', 'passed', `Release ${[first.package, first.version].filter(Boolean).join('@') || 'artifact'} verified as published.`);
   }
   if (decision?.decision === 'required') {
     return item('deploy', 'pending', 'The project documents require a deployment and no deployment evidence is recorded.');
@@ -223,7 +272,7 @@ export function deployCheck(project, entries) {
  * @param {object} input.observed  the orchestration observation: { state, reason, evidence }
  * @param {object} input.attempt   the ledger attempt: { documentRevision, startedAt }
  */
-export function closureChecklist({ project = null, observed = {}, attempt = {}, now = Date.now() } = {}) {
+export function closureChecklist({ project = null, repository = null, observed = {}, attempt = {}, requireCloudroom = false, now = Date.now() } = {}) {
   const entries = evidenceEntries(observed.evidence);
   const state = observed.state;
   if (state === 'lost') {
@@ -248,10 +297,11 @@ export function closureChecklist({ project = null, observed = {}, attempt = {}, 
   if (!orchestrator.ok) {
     return outcome(closureStates.failed, orchestrator.detail, [orchestrator], now);
   }
-  const gate = gateCheck(entries);
+  const pluginFlag = Boolean(attempt?.isPluginRepo || project?.isPluginRepo || isPresentPluginRepo(repository || attempt?.repo));
+  const gate = gateCheck(entries, { requireCloudroom: Boolean(requireCloudroom || attempt?.requireCloudroom) });
   const landing = landingCheck(entries);
   const docs = docsCheck(project, attempt);
-  const deploy = deployCheck(project, entries);
+  const deploy = deployCheck(project, entries, { isPluginRepo: pluginFlag });
   const checks = [orchestrator, gate, landing, docs, deploy];
   if (gate.status === 'pending') return outcome(closureStates.gatePending, gate.detail, checks, now);
   if (landing.status === 'held') return outcome(closureStates.heldForAuthorization, landing.detail, checks, now);

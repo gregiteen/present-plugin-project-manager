@@ -1,7 +1,7 @@
 ---
 name: project-manager
-description: "Own all project documentation, lean living specifications, task-graph execution, cross-harness coordination, and verified closure across registered repositories."
-version: 0.4.1
+description: "Own all project documentation, lean living specifications, task-graph execution, Automated CTO supervision, cross-harness coordination, and verified closure across registered repositories."
+version: 0.5.0
 repo_scoped: false
 ---
 
@@ -23,25 +23,27 @@ While MetaHarness is paused — and for all focused in-session tasks — execute
 
 ```bash
 # 1. Orient in <1,200 tokens (auto-detects current repo from CWD):
-total-recall project-manager context                         # 5-doc cross-slice for next ready task, deps, verify target & peer claims
-total-recall project-manager ready --parallel                # Unblocked tasks & concurrent disjoint-path waves
-total-recall project-manager summary                         # 1-line brief with 5-doc digests, progress & budget status
+present project-manager context                         # 5-doc cross-slice for next ready task, deps, verify target & peer claims
+present project-manager ready --parallel                # Unblocked tasks & concurrent disjoint-path waves
+present project-manager summary                         # 1-line brief with 5-doc digests, progress & budget status
+present project-manager cto-status                      # ~200-token Automated CTO readback (runs, calendar boundary, top step)
 
 # 2. Inspect or update living specifications in place (never endlessly append new phases):
-total-recall project-manager doc --kind PRD --sections       # List ## headings and token sizes before reading
-total-recall project-manager doc --kind PRD --section "3.2 Auth" --read
-total-recall project-manager doc --kind DEVELOPMENT_PLAN --section "Phase 2" --body "..."
+present project-manager doc --kind PRD --sections       # List ## headings and token sizes before reading
+present project-manager doc --kind PRD --section "3.2 Auth" --read
+present project-manager doc --kind DEVELOPMENT_PLAN --section "Phase 2" --body "..."
 
 # 3. Verify & log every change as it happens (auto-compacts tracker >32 KB; runs bound verify: tests):
-total-recall project-manager log --action "Implemented feature X" --outcome "Passed 14/14 tests" --verification "code-quality test exit 0" --tick FEAT-01 --run-verify
-total-recall project-manager verify --node <sanctioned-node> --json
+present project-manager log --action "Implemented feature X" --outcome "Passed 14/14 tests" --verification "code-quality test exit 0" --tick FEAT-01 --run-verify
+present project-manager verify --node <sanctioned-node> --json
 
 # 4. Keep documents lean and structurally healthy:
-total-recall project-manager doctor                          # Audit budgets, post-Action-Log tasks, cycles & closure gaps
-total-recall project-manager compact --apply                 # Archive finished phases & older log entries to history/<KIND>.md
+present project-manager doctor                          # Audit budgets, post-Action-Log tasks, cycles & closure gaps
+present project-manager compact --apply                 # Archive finished phases & older log entries to history/<KIND>.md
+present project-manager hygiene --all                   # Inspect orphan worktrees, merged meta-harness/* branches & pin diffs
 ```
 
-Run `total-recall project-manager <command> --help` for full flags and examples on any subcommand.
+Run `present project-manager <command> --help` for full flags and examples on any subcommand.
 
 ---
 
@@ -63,11 +65,11 @@ Run `total-recall project-manager <command> --help` for full flags and examples 
 Presence, work claims, messaging, activity feeds, dependency alerts, and the Repository Activity Board operate identically whether MetaHarness is enabled or paused. Mutating commands (`log`, `doc`, `compact --apply`) automatically refresh deterministic session presence (`presence-hook.mjs`); check peer ownership before modifying or adopting dirty files:
 
 ```bash
-total-recall project-manager session touch --objective "Working on FEAT-02" --scope "src/auth.mjs"
-total-recall project-manager claim check --paths "src/auth.mjs" --json
-total-recall project-manager claim create --paths "src/auth.mjs" --mode advisory --objective "FEAT-02" --json
-total-recall project-manager msg list --here --unread --json
-total-recall project-manager board --here --json
+present project-manager session touch --objective "Working on FEAT-02" --scope "src/auth.mjs"
+present project-manager claim check --paths "src/auth.mjs" --json
+present project-manager claim create --paths "src/auth.mjs" --mode advisory --objective "FEAT-02" --json
+present project-manager msg list --here --unread --json
+present project-manager board --here --json
 ```
 
 - **Presence (`session`):** `touch`, `register`, `heartbeat`, `list`, `summary` (L2), `excerpt` (opt-in secret-redacted L3, audited in `coordination-activity`, never auto-injected into preflight), and `end` (auto-releases active session claims unless `--keep-claims` is passed).

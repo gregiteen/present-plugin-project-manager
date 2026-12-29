@@ -520,6 +520,9 @@ class ProjectManagerHome extends HTMLElement {
     const messages = (b.messages?.messages ?? []).filter(matchesRepo);
     const edges = (b.dependencies?.edges ?? []).filter(matchesRepo);
     const recentActivity = (b.recentActivity ?? []).filter(matchesRepo);
+    const activeRuns = (b.runs ?? [])
+      .filter(r => !['completed', 'cancelled'].includes(r.status))
+      .filter(r => !selectedPath || r.checkoutPath === selectedPath || (selectedName && String(r.repo || '').toLowerCase() === selectedName));
 
     this.boardEl.hidden = false;
     const head = element('div', null, 'repo-head');
@@ -543,6 +546,20 @@ class ProjectManagerHome extends HTMLElement {
       btn.addEventListener('click', () => void onClick(btn));
       return btn;
     };
+
+    grid.append(
+      makeBox('Active CTO Runs', activeRuns, r => {
+        const li = element('li');
+        const tone = r.needsHuman || r.status === 'awaiting-human' || r.status === 'failed'
+          ? 'danger'
+          : (r.status === 'running' ? 'accent' : 'warn');
+        li.append(
+          pill(r.status, tone),
+          document.createTextNode(` ${r.repo}/${r.project}: ${r.objective}${r.metaharnessJobId ? ` (${r.metaharnessJobId})` : ''}`),
+        );
+        return li;
+      }, 'No active or stalled CTO runs.', activeRuns.some(r => r.needsHuman || r.status === 'awaiting-human')),
+    );
 
     if (collisions.length) {
       grid.append(

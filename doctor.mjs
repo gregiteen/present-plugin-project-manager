@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { compactPlan, compactTracker, DOC_BUDGETS, DOC_KINDS, estimateTokens, measureDocs, parseSections, trackerTaskIds } from './doc-compaction.mjs';
 import { analyzeTaskGraph } from './task-graph.mjs';
+import { detectContextBloatFindings } from './cto-learnings.mjs';
 
 const ACTION_LOG_RE = /^(?:\d+\.\s+)?Action Log\s*#*$/i;
 const CHECKBOX_RE = /^\s*(?:[-+*]|\d+[.)])\s+\[([ xX/])\]\s+/;
@@ -48,7 +49,7 @@ function countStraysOutsideFence(lines) {
  * task-graph errors (cycles, unknown `after:`, missing completed `verify:` files),
  * and closure readiness gaps.
  */
-export function auditProjectHealth({ repo, project, budgets = DOC_BUDGETS }) {
+export function auditProjectHealth({ repo, project, budgets = DOC_BUDGETS, learningsState = null }) {
   const bodies = {};
   for (const kind of DOC_KINDS) {
     const text = readSafe(project.suite?.[kind]);
@@ -75,6 +76,27 @@ export function auditProjectHealth({ repo, project, budgets = DOC_BUDGETS }) {
       fixable: kind === 'PROJECT_TRACKER' || kind === 'DEVELOPMENT_PLAN',
       message: `${kind} is ${(info.bytes / 1024).toFixed(1)} KB (budget ${(info.budget / 1024).toFixed(0)} KB · ~${estimateTokens(info.bytes)} tok)`,
     });
+  }
+
+  for (const [kind, text] of Object.entries(bodies)) {
+    const { sections } = parseSections(text);
+    const seenHeadings = new Map();
+    for (const sec of sections) {
+      const norm = sec.heading.trim().toLowerCase();
+      if (!norm || ACTION_LOG_RE.test(sec.heading)) continue;
+      seenHeadings.set(norm, (seenHeadings.get(norm) ?? 0) + 1);
+    }
+    for (const [norm, count] of seenHeadings.entries()) {
+      if (count > 1) {
+        findings.push({
+          severity: 'warn',
+          code: 'duplicate-section-heading',
+          kind,
+          fixable: false,
+          message: `${kind} contains ${count} duplicate '## ${norm}' sections.`,
+        });
+      }
+    }
   }
 
   const trackerText = bodies.PROJECT_TRACKER ?? '';
@@ -207,6 +229,10 @@ export function auditProjectHealth({ repo, project, budgets = DOC_BUDGETS }) {
     }
   }
 
+  if (learningsState && repo?.name) {
+    findings.push(...detectContextBloatFindings(learningsState, repo.name));
+  }
+
   const errorCount = findings.filter(f => f.severity === 'error').length;
   const warnCount = findings.filter(f => f.severity === 'warn').length;
   return {
@@ -227,14 +253,14 @@ export function auditProjectHealth({ repo, project, budgets = DOC_BUDGETS }) {
   };
 }
 
-export function auditPortfolioHealth(repositories = [], { budgets = DOC_BUDGETS, includeCompleted = false } = {}) {
+export function auditPortfolioHealth(repositories = [], { budgets = DOC_BUDGETS, includeCompleted = false, learningsState = null } = {}) {
   const projects = [];
   for (const repo of repositories) {
     if (repo.error) continue;
     for (const project of repo.projects || []) {
       if (!includeCompleted && project.lane === 'completed') continue;
       if (project.status === 'archived') continue;
-      projects.push(auditProjectHealth({ repo, project, budgets }));
+      projects.push(auditProjectHealth({ repo, project, budgets, learningsState }));
     }
   }
   const totals = {
