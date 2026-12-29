@@ -106,8 +106,11 @@ test('end-to-end vault-backed docs lifecycle: init-vault, status, context, ready
   );
   execFileSync('git', ['init', '-q'], { cwd: repoPath });
 
+  const parentBrain = path.join(root, 'vaults/parent-brain');
+  fs.mkdirSync(parentBrain, { recursive: true });
   fs.mkdirSync(path.join(globalBrain, 'config'), { recursive: true });
   fs.writeFileSync(path.join(globalBrain, 'config/project-registry.json'), JSON.stringify([
+    { name: 'parent-workspace', path: root, brainDir: parentBrain, project_id: '11111111-2222-4333-8444-555555555555' },
     { name: 'public-oss-lib', path: repoPath, brainDir: repoBrain, project_id: repoUuid },
   ]));
 

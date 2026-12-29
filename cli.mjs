@@ -2082,13 +2082,10 @@ export async function run(argv = []) {
       // An implicit target may only be the repository this shell is in. Logging into "any
       // in-progress project" is how a session editing one repo wrote into another repo's tracker.
       if (selected.repo == null) {
-        let cwd;
-        try { cwd = realpathSync(process.cwd()); } catch { cwd = process.cwd(); }
-        const here = registry().filter(r => typeof r.path === 'string' && path.isAbsolute(r.path))
-          .map(r => { try { return { ...r, real: realpathSync(r.path) }; } catch { return null; } })
-          .filter(Boolean)
-          .find(r => cwd === r.real || cwd.startsWith(r.real + path.sep));
+        const here = detectCurrentRegisteredRepo(registry());
         if (!here) {
+          let cwd;
+          try { cwd = realpathSync(process.cwd()); } catch { cwd = process.cwd(); }
           throw new Error(`Refusing to log without an explicit target: ${cwd} is not inside a registered repository checkout. Pass --repo <name> (or --checkout <path>) and --project <name>.`);
         }
         selected.repo = here.name || path.basename(here.path);
