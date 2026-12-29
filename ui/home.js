@@ -107,9 +107,10 @@ class ProjectManagerHome extends HTMLElement {
       <header><h1>Project Manager</h1><button type="button" class="refresh-btn">Refresh</button></header>
       <p class="execution muted"></p>
       <div class="banner restrictions" hidden></div>
+      <section class="board cto-runs-top" aria-label="Active CTO Runs" hidden></section>
       <div class="totals" aria-label="Project counts"></div>
       <p class="jobs muted" aria-label="Job counts"></p>
-      <section class="board" aria-label="Repository Activity Board" hidden></section>
+      <section class="board activity-board" aria-label="Repository Activity Board" hidden></section>
       <div class="controls">
         <label>Repository <select class="repo-filter"><option value="">All repositories</option></select></label>
         <label>View <select class="status-filter">
@@ -133,8 +134,9 @@ class ProjectManagerHome extends HTMLElement {
     this.controls = root.querySelector('.totals');
     this.execution = root.querySelector('.execution');
     this.restrictions = root.querySelector('.restrictions');
+    this.ctoRunsTopEl = root.querySelector('.cto-runs-top');
     this.jobs = root.querySelector('.jobs');
-    this.boardEl = root.querySelector('.board');
+    this.boardEl = root.querySelector('.activity-board');
     this.results = root.querySelector('.results');
     this.refreshButton.addEventListener('click', () => void this.refresh());
     this.filter.addEventListener('change', () => this.renderResults());
@@ -350,6 +352,7 @@ class ProjectManagerHome extends HTMLElement {
     const jobCounts = Object.entries(this.report.jobCounts ?? {}).filter(([, count]) => count);
     this.jobs.textContent = jobCounts.map(([state, count]) => `${count} ${count === 1 ? 'job' : 'jobs'} ${state}`).join(' · ');
 
+    this.renderCtoRunsTop();
     this.renderBoard();
 
     const repos = this.report.repositories
@@ -494,6 +497,53 @@ class ProjectManagerHome extends HTMLElement {
     } finally {
       if (button) button.disabled = false;
     }
+  }
+
+  renderCtoRunsTop() {
+    if (!this.ctoRunsTopEl) return;
+    const b = this.board;
+    if (!b) { this.ctoRunsTopEl.hidden = true; return; }
+    const selectedPath = this.filter.value;
+    const selectedRepo = selectedPath
+      ? this.report?.repositories?.find(r => r.path === selectedPath) ?? null
+      : null;
+    const selectedName = selectedRepo?.name?.toLowerCase() ?? null;
+    const activeRuns = (b.runs ?? [])
+      .filter(r => !['completed', 'cancelled'].includes(r.status))
+      .filter(r => !selectedPath || r.checkoutPath === selectedPath || (selectedName && String(r.repo || '').toLowerCase() === selectedName));
+    const hasAlert = activeRuns.some(r => r.needsHuman || r.status === 'awaiting-human' || r.status === 'failed' || r.status === 'stalled');
+
+    this.ctoRunsTopEl.hidden = false;
+    const head = element('div', null, 'repo-head');
+    head.append(
+      element('h2', `Active CTO Runs (${activeRuns.length})`),
+      (() => {
+        const superviseBtn = element('button', 'Supervise Runs', 'board-btn');
+        superviseBtn.type = 'button';
+        superviseBtn.addEventListener('click', () => void this.runBoardAction('runs', ['supervise'], 'Completed CTO run supervision pass.', superviseBtn));
+        return superviseBtn;
+      })(),
+    );
+    const box = element('div', null, hasAlert ? 'board-box board-box-alert' : 'board-box');
+    box.style.marginTop = '10px';
+    if (!activeRuns.length) {
+      box.append(element('p', 'No active, stalled, or awaiting-human CTO runs.', 'muted'));
+    } else {
+      const ul = element('ul');
+      for (const r of activeRuns.slice(0, 10)) {
+        const li = element('li');
+        const tone = r.needsHuman || r.status === 'awaiting-human' || r.status === 'failed'
+          ? 'danger'
+          : (r.status === 'running' ? 'accent' : 'warn');
+        li.append(
+          pill(r.status, tone),
+          document.createTextNode(` ${r.repo}/${r.project || 'PROJECT'}: ${r.objective}${r.metaharnessJobId ? ` (${r.metaharnessJobId})` : ''}${r.humanReason ? ` — ${r.humanReason}` : ''}`),
+        );
+        ul.append(li);
+      }
+      box.append(ul);
+    }
+    this.ctoRunsTopEl.replaceChildren(head, box);
   }
 
   renderBoard() {

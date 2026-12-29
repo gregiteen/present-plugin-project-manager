@@ -216,6 +216,11 @@ export function formatRemoteCoordinationHuman(subcommand, action, payload) {
   if (subcommand === 'execute' && payload.run) {
     return `Queued Project Manager run [cloud] ${payload.run.runId} for ${payload.run.repo}/${payload.run.project}: ${payload.run.objective}${payload.run.metaharnessJobId ? ` · job ${payload.run.metaharnessJobId}` : ''}`;
   }
+  if (subcommand === 'run') {
+    if (payload.status === 'idle') return `Project Manager [cloud]: idle${payload.execution?.reason ? ` (${payload.execution.reason})` : ''}.`;
+    if (payload.busy) return 'Project Manager [cloud] is already reconciling.';
+    if (payload.totals) return `Project Manager [cloud]: ${payload.totals.repositories} repositories, ${payload.totals.projects} projects.`;
+  }
   if (subcommand === 'runs') {
     if (action === 'supervise') return `Supervised runs [cloud]: ${payload.actions?.length ?? 0} action(s), ${payload.awaitingHuman?.length ?? 0} awaiting human guidance.`;
     if (action === 'needs-human') return `${payload.runs?.length ?? 0} run(s) need human guidance [cloud].`;

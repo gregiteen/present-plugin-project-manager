@@ -587,6 +587,30 @@
             "type": "string"
           },
           {
+            "name": "session",
+            "flag": "--session",
+            "label": "Caller session ID",
+            "type": "string"
+          },
+          {
+            "name": "harness",
+            "flag": "--harness",
+            "label": "Caller harness",
+            "type": "string"
+          },
+          {
+            "name": "node",
+            "flag": "--node",
+            "label": "Caller node",
+            "type": "string"
+          },
+          {
+            "name": "branch",
+            "flag": "--branch",
+            "label": "Caller branch",
+            "type": "string"
+          },
+          {
             "name": "local",
             "flag": "--local",
             "label": "Execute locally without Cloud coordination sync hop",

@@ -90,7 +90,8 @@ const commands = {
   run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' },
     wait: { type: 'boolean' }, local: { type: 'boolean' },
     'retry-blocked': { type: 'boolean' }, objective: { type: 'string' }, 'max-tokens': { type: 'string' },
-    priority: { type: 'string' }, 'allow-plan-update': { type: 'boolean' } },
+    priority: { type: 'string' }, session: { type: 'string' }, harness: { type: 'string' },
+    node: { type: 'string' }, branch: { type: 'string' }, 'allow-plan-update': { type: 'boolean' } },
   runs: {
     ...readScope,
     id: { type: 'string' },
@@ -449,7 +450,8 @@ export async function run(argv = []) {
     };
     if (['auto-advance', 'log', 'doc', 'compact', 'init-vault', 'verify', 'run', 'execute'].includes(subcommand) && selected.repo) assertNotHeld(selected.repo);
 
-    if (['session', 'claim', 'msg', 'board', 'runs', 'recommendations', 'execute', 'cto-status', 'learnings'].includes(subcommand)) {
+    if (['session', 'claim', 'msg', 'board', 'runs', 'recommendations', 'execute', 'cto-status', 'learnings'].includes(subcommand)
+        || (subcommand === 'run' && Boolean(values.execute))) {
       const firstAction = positionals[0] || 'list';
       const skipRemote = (subcommand === 'session' && firstAction === 'excerpt')
         || (subcommand === 'msg' && (firstAction === 'steer' || Boolean(values['to-job'])))
@@ -457,7 +459,7 @@ export async function run(argv = []) {
       if (!skipRemote) {
         const detected = selected.repo
           ? registry().find(r => r.path && (r.name === selected.repo || path.resolve(r.path) === path.resolve(String(selected.repo))))
-          : (['session', 'claim', 'execute', 'cto-status', 'learnings'].includes(subcommand)
+          : (['session', 'claim', 'execute', 'cto-status', 'learnings', 'run'].includes(subcommand)
               ? detectCurrentRegisteredRepo(registry())
               : null);
         let canonicalRepo = typeof selected.repo === 'string' && !selected.repo.includes(path.sep) ? selected.repo : null;
@@ -468,13 +470,14 @@ export async function run(argv = []) {
           if (args[i] === '--checkout') { i++; continue; }
           strippedArgs.push(args[i]);
         }
-        if (canonicalRepo && !strippedArgs.includes('--repo')) {
+        if (canonicalRepo && !strippedArgs.includes('--repo') && (subcommand !== 'run' || Boolean(selected.repo))) {
           strippedArgs.push('--repo', canonicalRepo);
         }
         const isClientWrite = (subcommand === 'session' && ['register', 'touch'].includes(firstAction))
           || (subcommand === 'claim' && firstAction === 'create')
           || (subcommand === 'msg' && firstAction === 'send')
           || subcommand === 'execute'
+          || subcommand === 'run'
           || (subcommand === 'runs' && ['intake-system', 'notify-terminal'].includes(firstAction));
         if (isClientWrite) {
           const clientNode = values.node || os.hostname();
@@ -485,7 +488,7 @@ export async function run(argv = []) {
             const clientBranch = detectGitBranch(detected?.path || checkout);
             if (clientBranch) strippedArgs.push('--branch', clientBranch);
           }
-          if ((subcommand === 'execute' || (subcommand === 'runs' && firstAction === 'intake-system')) && !values.session && !strippedArgs.includes('--session')) {
+          if ((subcommand === 'execute' || subcommand === 'run' || (subcommand === 'runs' && firstAction === 'intake-system')) && !values.session && !strippedArgs.includes('--session')) {
             const envKey = process.env.TR_SESSION_ID || process.env.AGY_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.CLAUDE_SESSION_ID || process.env.TERM_SESSION_ID || '';
             const autoId = deterministicSessionId({
               harness: clientHarness,
@@ -506,11 +509,15 @@ export async function run(argv = []) {
             strippedArgs.push('--id', autoId);
           }
         }
+        const syncTimeoutMs = subcommand === 'run'
+          ? (values.wait ? 300000 : 30000)
+          : (subcommand === 'execute' ? 30000 : 15000);
         const remote = await syncCoordinationCommand({
           subcommand,
           args: strippedArgs,
           globalBrainDir: globalBrainDirFor(),
           localOnly: Boolean(values.local),
+          timeoutMs: syncTimeoutMs,
         });
         if (remote.forwarded) {
           if (remote.exitCode) process.exitCode = remote.exitCode;
@@ -2151,6 +2158,15 @@ export async function run(argv = []) {
       const messagesStore = new PluginStateStore(path.join(baseCoordDir, 'coordination-messages'), 'project-manager');
       const activityStore = new PluginStateStore(path.join(baseCoordDir, 'coordination-activity'), 'project-manager');
       const learningsState = new PluginStateStore(path.join(baseCoordDir, 'pm-cto-learnings'), 'project-manager').read(initialLearningsState());
+      const callerSession = subcommand === 'run'
+        ? normalizeCallerSession({
+            sessionId: values.session || process.env.TR_SESSION_ID || process.env.AGY_SESSION_ID || null,
+            harness: values.harness || detectHarnessName(),
+            node: values.node || os.hostname(),
+            branch: values.branch || detectGitBranch(checkout || process.cwd()),
+            conversationId: process.env.ANTIGRAVITY_CONVERSATION_ID || null,
+          })
+        : null;
       try {
         result = await runPortfolio({ discover, store, metaharness: metaharnessClient(),
           signal: controller.signal, singlePass: subcommand === 'reconcile' || values.once || values.background,
@@ -2162,6 +2178,7 @@ export async function run(argv = []) {
           messagesStore,
           activityStore,
           learningsState,
+          callerSession,
           priority: values.priority || 'mission',
           campaign: values.background ? { scope: selected, startedAt: new Date().toISOString() } : undefined,
           onEvent: event => { if (!json) console.error(`${event.project} ${event.state}${event.job ? ` · ${event.job}` : ''}`); },
