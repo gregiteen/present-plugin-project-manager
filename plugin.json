@@ -937,6 +937,23 @@
           { "name": "receiptsJson", "flag": "--receipts-json", "label": "JSON file of receipts to ingest", "type": "string" },
           { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
         ]
+      },
+      {
+        "name": "compute",
+        "description": "Load-aware AIMD compute slot admission and ledger across jobs, gates, tests, and builds (acquire, release, list, status)",
+        "effect": "write",
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
+          { "name": "id", "flag": "--id", "label": "Compute slot ID", "type": "string" },
+          { "name": "kind", "flag": "--kind", "label": "Compute kind (job, gate, test, build)", "type": "string" },
+          { "name": "node", "flag": "--node", "label": "Target node hostname", "type": "string" },
+          { "name": "pid", "flag": "--pid", "label": "Process ID owning the slot", "type": "string" },
+          { "name": "priority", "flag": "--priority", "label": "Priority (mission, critical, high, normal, background)", "type": "string" },
+          { "name": "ttl", "flag": "--ttl", "label": "Slot TTL in seconds", "type": "string" },
+          { "name": "local", "flag": "--local", "label": "Execute locally", "type": "boolean" }
+        ]
       }
     ]
   },

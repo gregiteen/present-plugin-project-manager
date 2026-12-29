@@ -36,6 +36,7 @@ import { initVaultProject } from './vault-docs.mjs';
 import { formatRemoteCoordinationHuman, syncCoordinationCommand } from './coordination-sync.mjs';
 import { inspectRepoHygiene, reconcileFleetHygiene } from './worktree-hygiene.mjs';
 import { detectContextBloatFindings, estimateTaskEnvelope, ingestMetaharnessReceipts, initialLearningsState, readRawMetaharnessReceiptsFile } from './cto-learnings.mjs';
+import { acquireComputeSlot, listComputeSlots, releaseComputeSlot } from './compute-scheduler.mjs';
 
 const RETIRED_LIFECYCLE_REPOS = new Set(['ultrachat-ai-powered', 'ultrachat', 'dabber', 'opencode', 'moogie_crm']);
 
@@ -130,6 +131,16 @@ const commands = {
   'cto-status': { ...readScope, local: { type: 'boolean' } },
   hygiene: { ...readScope, all: { type: 'boolean' }, apply: { type: 'boolean' }, 'commit-pins': { type: 'boolean' }, local: { type: 'boolean' } },
   learnings: { ...readScope, task: { type: 'string' }, 'receipts-json': { type: 'string' }, local: { type: 'boolean' } },
+  compute: {
+    ...readScope,
+    id: { type: 'string' },
+    kind: { type: 'string' },
+    node: { type: 'string' },
+    pid: { type: 'string' },
+    priority: { type: 'string' },
+    ttl: { type: 'string' },
+    local: { type: 'boolean' },
+  },
   observe: { json: { type: 'boolean' }, snapshot: { type: 'boolean' } },
   observation: { json: { type: 'boolean' } },
   changes: { json: { type: 'boolean' }, epoch: { type: 'string' }, after: { type: 'string' } },
@@ -379,7 +390,7 @@ export async function run(argv = []) {
       const suggestion = suggestCommand(rawSubcommand, Object.keys(commands));
       throw new Error(`Unknown Project Manager command ${JSON.stringify(rawSubcommand)}${suggestion ? `. Did you mean "${suggestion}"?` : '.'} Run 'present project-manager --help'.`);
     }
-    const { values, positionals } = parseArgs({ args, options: commands[subcommand], allowPositionals: ['session', 'claim', 'msg', 'activity', 'deps', 'runs', 'learnings'].includes(subcommand) });
+    const { values, positionals } = parseArgs({ args, options: commands[subcommand], allowPositionals: ['session', 'claim', 'msg', 'activity', 'deps', 'runs', 'learnings', 'compute'].includes(subcommand) });
     const bound = subcommand === 'run' ? values['max-tokens'] : undefined;
     if (subcommand === 'run' && bound !== undefined && (!values.objective?.trim() || values.background || !/^[1-9]\d*$/.test(bound)
         || !Number.isSafeInteger(Number(bound)))) {
@@ -847,6 +858,37 @@ export async function run(argv = []) {
         const t = out.totals;
         console.log(`Fleet Hygiene (${out.applied ? 'applied' : 'preview'}): ${t.scanned} scanned · ${t.clean} clean · ${t.pinOnlyDirty} pin-only · ${t.featureDirty} feature-dirty · ${t.protectedByPeer} peer-protected · ${t.mergedBranchesDeleted}/${t.mergedBranchesFound} merged route branches cleaned${t.pinsCommitted ? ` · ${t.pinsCommitted} pin diff(s) committed` : ''}.`);
       }
+      return;
+    }
+    if (subcommand === 'compute') {
+      const [action = 'status'] = positionals;
+      const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+      const computeStore = new PluginStateStore(path.join(baseDir, 'pm-compute'), 'project-manager');
+      if (action === 'acquire') {
+        const out = acquireComputeSlot(computeStore, {
+          kind: values.kind || 'gate',
+          repo: selected.repo || values.repo || (values.checkout ? path.basename(values.checkout) : path.basename(process.cwd())),
+          node: values.node || null,
+          pid: values.pid ? Number(values.pid) : null,
+          priority: values.priority || 'normal',
+          ttlSeconds: values.ttl ? Number(values.ttl) : undefined,
+        });
+        console.log(json ? JSON.stringify(out) : (out.admitted
+          ? `Admitted compute slot ${out.slot.id} (${out.slot.kind} · ${out.slot.repo} · ${out.nodeActiveCount}/${out.effectiveLimit} on ${out.slot.node}).`
+          : `Deferred: ${out.reason}`));
+        if (!out.admitted) process.exitCode = 2;
+        return;
+      }
+      if (action === 'release') {
+        const out = releaseComputeSlot(computeStore, {
+          id: values.id || null,
+          pid: values.pid ? Number(values.pid) : null,
+        });
+        console.log(json ? JSON.stringify(out) : `Released ${out.released} compute slot(s).`);
+        return;
+      }
+      const out = listComputeSlots(computeStore, { node: values.node || null });
+      console.log(json ? JSON.stringify(out) : `PM Compute (${out.node}): ${out.nodeActiveCount}/${out.effectiveLimit} slots active · pressure=${out.pressure} · load=${out.telemetry.loadPerCore}/core · freeMem=${out.telemetry.memFreePct}%`);
       return;
     }
     if (subcommand === 'learnings') {
