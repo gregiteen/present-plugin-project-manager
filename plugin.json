@@ -913,6 +913,7 @@
         "description": "Audit and safely clean orphaned scratch worktrees, ancestor-merged meta-harness/* branches, and propagation-only dependency pin diffs while respecting live peer claims",
         "effect": "write",
         "output": "json",
+        "timeout_ms": 300000,
         "args": [
           { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
           { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
