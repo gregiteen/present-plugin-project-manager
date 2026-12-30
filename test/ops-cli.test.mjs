@@ -141,11 +141,15 @@ test('CLI usability & operational workflow: CWD auto-detection, subcommand help,
   assert.equal(secRead.code, 0);
   assert.match(secRead.stdout, /Deliver OPS-02/);
 
-  // 4. doc --kind PROJECT_TRACKER --append inserts ABOVE ## Action Log!
-  const appended = await runPm(['doc', '--kind', 'PROJECT_TRACKER', '--append', '## Phase 3\n\n- [ ] **OPS-04:** Extra item', '--json'], { cwd: alpha.repoPath });
-  assert.equal(appended.code, 0);
-  const trackerAfterAppend = fs.readFileSync(path.join(alpha.folder, 'ALPHA_PROJECT_TRACKER.md'), 'utf8');
-  assert.ok(trackerAfterAppend.indexOf('## Phase 3') < trackerAfterAppend.indexOf('## Action Log'));
+  // 4. doc --kind PROJECT_TRACKER --append is rejected; new --section inserts ABOVE ## Action Log!
+  const rejectedAppend = await runPm(['doc', '--kind', 'PROJECT_TRACKER', '--append', '## Bad', '--json'], { cwd: alpha.repoPath });
+  assert.notEqual(rejectedAppend.code, 0);
+  const rejectedBypass = await runPm(['log', '--action', 'Unplanned action', '--allow-plan-update', '--json'], { cwd: alpha.repoPath });
+  assert.notEqual(rejectedBypass.code, 0);
+  const addedSection = await runPm(['doc', '--kind', 'PROJECT_TRACKER', '--section', 'Phase 3', '--body=- [ ] **OPS-04:** Extra item', '--json'], { cwd: alpha.repoPath });
+  assert.equal(addedSection.code, 0);
+  const trackerAfterSection = fs.readFileSync(path.join(alpha.folder, 'ALPHA_PROJECT_TRACKER.md'), 'utf8');
+  assert.ok(trackerAfterSection.indexOf('## Phase 3') < trackerAfterSection.indexOf('## Action Log'));
 
   // 5. log --tick OPS-02 --run-verify executes test/pass.test.mjs, ticks OPS-02, and auto-touches session presence!
   const logged = await runPm(['log', '--action', 'Shipped OPS-02', '--tick', 'OPS-02', '--run-verify', '--json'], { cwd: alpha.repoPath });

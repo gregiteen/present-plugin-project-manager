@@ -57,9 +57,10 @@ test('assertPlannedWork accepts planned task IDs or matching tokens and rejects 
       /Plan-first violation/i
     );
 
-    const bypass = assertPlannedWork({ project, action: 'Rewrote plan', allowPlanUpdate: true });
-    assert.equal(bypass.ok, true);
-    assert.equal(bypass.matchedBy, 'plan-update');
+    assert.throws(
+      () => assertPlannedWork({ project, action: 'Rewrote plan', allowPlanUpdate: true }),
+      /Plan-first violation/i
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

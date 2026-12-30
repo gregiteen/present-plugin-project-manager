@@ -165,12 +165,13 @@ test('end-to-end vault-backed docs lifecycle: init-vault, status, context, ready
   assert.equal(docAudit.code, 0, `docAudit: ${docAudit.stderr || docAudit.stdout}`);
   assert.equal(docAudit.body.changed, true);
 
-  const docAppend = await runPm([
+  const docSection = await runPm([
     'doc', '--kind', 'PROJECT_TRACKER',
-    '--append', '## Phase 2 — Follow-Up\n- [ ] **PUBLIC_OSS_LIB-03:** Ship release (after: PUBLIC_OSS_LIB-02 | verify: test/ok.test.mjs)',
+    '--section', 'Phase 2 — Follow-Up',
+    '--body=- [ ] **PUBLIC_OSS_LIB-03:** Ship release (after: PUBLIC_OSS_LIB-02 | verify: test/ok.test.mjs)',
     '--json',
   ]);
-  assert.equal(docAppend.code, 0, `docAppend: ${docAppend.stderr || docAppend.stdout}`);
+  assert.equal(docSection.code, 0, `docSection: ${docSection.stderr || docSection.stdout}`);
 
   // 5. Tick Phase 1 tasks via `log --tick`
   const logRes = await runPm([

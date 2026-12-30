@@ -402,12 +402,6 @@
             "type": "boolean"
           },
           {
-            "name": "allowPlanUpdate",
-            "flag": "--allow-plan-update",
-            "label": "Allow logging a plan-authoring update",
-            "type": "boolean"
-          },
-          {
             "name": "noCompact",
             "flag": "--no-compact",
             "label": "Skip automatic over-budget tracker compaction",
@@ -417,7 +411,7 @@
       },
       {
         "name": "doc",
-        "description": "Write one of the five project documents: append a block or replace a named '## Section' (CAS write through the SSSS VFS)",
+        "description": "Read or update a named '## Section' of one of the five project documents (CAS write through the SSSS VFS)",
         "effect": "write",
         "output": "json",
         "args": [
@@ -443,12 +437,6 @@
             "name": "kind",
             "flag": "--kind",
             "label": "Document kind: AUDIT, PRD, ARCHITECTURE, DEVELOPMENT_PLAN, PROJECT_TRACKER",
-            "type": "string"
-          },
-          {
-            "name": "append",
-            "flag": "--append",
-            "label": "Text to append at the end of the document",
             "type": "string"
           },
           {
@@ -891,8 +879,7 @@
           { "name": "harness", "flag": "--harness", "label": "Caller harness", "type": "string" },
           { "name": "node", "flag": "--node", "label": "Caller node", "type": "string" },
           { "name": "branch", "flag": "--branch", "label": "Caller branch", "type": "string" },
-          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" },
-          { "name": "allowPlanUpdate", "flag": "--allow-plan-update", "label": "Allow plan-authoring entries", "type": "boolean" }
+          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
         ]
       },
       {

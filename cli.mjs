@@ -59,7 +59,6 @@ const commands = {
     verification: { type: 'string' },
     actor: { type: 'string' },
     tick: { type: 'string' },
-    'allow-plan-update': { type: 'boolean' },
     'run-verify': { type: 'boolean' },
     'skip-verify': { type: 'boolean' },
     'no-compact': { type: 'boolean' },
@@ -81,7 +80,6 @@ const commands = {
   doc: {
     ...readScope,
     kind: { type: 'string' },
-    append: { type: 'string' },
     section: { type: 'string' },
     body: { type: 'string' },
     sections: { type: 'boolean' },
@@ -92,7 +90,7 @@ const commands = {
     wait: { type: 'boolean' }, local: { type: 'boolean' },
     'retry-blocked': { type: 'boolean' }, objective: { type: 'string' }, 'max-tokens': { type: 'string' },
     priority: { type: 'string' }, session: { type: 'string' }, harness: { type: 'string' },
-    node: { type: 'string' }, branch: { type: 'string' }, 'allow-plan-update': { type: 'boolean' } },
+    node: { type: 'string' }, branch: { type: 'string' } },
   runs: {
     ...readScope,
     id: { type: 'string' },
@@ -126,7 +124,6 @@ const commands = {
     node: { type: 'string' },
     branch: { type: 'string' },
     local: { type: 'boolean' },
-    'allow-plan-update': { type: 'boolean' },
   },
   'cto-status': { ...readScope, local: { type: 'boolean' } },
   hygiene: { ...readScope, all: { type: 'boolean' }, apply: { type: 'boolean' }, 'commit-pins': { type: 'boolean' }, local: { type: 'boolean' } },
@@ -512,7 +509,6 @@ export async function run(argv = []) {
                 project: matchedLocalProj,
                 taskId: values.task || localRec?.taskId,
                 objective: tObj,
-                allowPlanUpdate: Boolean(values['allow-plan-update']),
               });
             }
           }
@@ -731,7 +727,6 @@ export async function run(argv = []) {
           project: foundProject,
           taskId: values.task || rec?.taskId,
           objective: targetObjective,
-          allowPlanUpdate: Boolean(values['allow-plan-update']),
         });
       }
       const envKey = process.env.TR_SESSION_ID || process.env.AGY_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.CLAUDE_SESSION_ID || process.env.TERM_SESSION_ID || '';
@@ -2055,7 +2050,7 @@ export async function run(argv = []) {
     }
     if (subcommand === 'doc') {
       // The sanctioned plan-document read/write: inspect sections, read a single section,
-      // append a block, or replace a named '## Section' via SSSS VFS CAS.
+      // or replace a named '## Section' via SSSS VFS CAS.
       scopeToCwdIfUnset();
       const kind = String(values.kind || '').toUpperCase();
       const kinds = { AUDIT: 'AUDIT', PRD: 'PRD', ARCHITECTURE: 'ARCHITECTURE', DEVELOPMENT_PLAN: 'DEVELOPMENT_PLAN', 'DEV-PLAN': 'DEVELOPMENT_PLAN', PROJECT_TRACKER: 'PROJECT_TRACKER', TRACKER: 'PROJECT_TRACKER' };
@@ -2080,7 +2075,6 @@ export async function run(argv = []) {
         }
         return;
       }
-      const append = String(values.append ?? '').trim();
       const section = String(values.section ?? '').trim();
       const body = String(values.body ?? '').trim();
       if (values.read) {
@@ -2093,29 +2087,23 @@ export async function run(argv = []) {
         console.log(json ? JSON.stringify(payload) : res.text);
         return;
       }
-      if (!append && !section) throw new Error('doc requires --sections, --section "<name>" --read, --section "<name>" --body "<text>", or --append "<text>"');
+      if (!section) throw new Error('doc requires --sections, --section "<name>" --read, or --section "<name>" --body "<text>" (--append is not allowed; read the document and update a named section)');
       assertNotHeld(repo.path);
       const out = await mutateDoc(project.storageRoot ?? repo.path, file, current => {
         let next = current;
-        if (section) {
-          const escaped = section.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
-          const marker = new RegExp('^##\\s+' + escaped + '[ \\t]*$', 'm');
-          const m = marker.exec(current);
-          if (m) {
-            const start = m.index;
-            const rest = current.slice(start + m[0].length);
-            const nextHeading = /\n## /.exec(rest);
-            const end = nextHeading ? start + m[0].length + nextHeading.index + 1 : current.length;
-            next = current.slice(0, start) + '## ' + section + '\n\n' + body + '\n\n' + current.slice(end).replace(/^\n+/, '');
-          } else {
-            next = resolvedKind === 'PROJECT_TRACKER'
-              ? insertBeforeActionLog(current, `## ${section}\n\n${body}`)
-              : current.trimEnd() + '\n\n## ' + section + '\n\n' + body + '\n';
-          }
+        const escaped = section.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+        const marker = new RegExp('^##\\s+' + escaped + '[ \\t]*$', 'm');
+        const m = marker.exec(current);
+        if (m) {
+          const start = m.index;
+          const rest = current.slice(start + m[0].length);
+          const nextHeading = /\n## /.exec(rest);
+          const end = nextHeading ? start + m[0].length + nextHeading.index + 1 : current.length;
+          next = current.slice(0, start) + '## ' + section + '\n\n' + body + '\n\n' + current.slice(end).replace(/^\n+/, '');
         } else {
           next = resolvedKind === 'PROJECT_TRACKER'
-            ? insertBeforeActionLog(current, append)
-            : current.trimEnd() + '\n\n' + append + '\n';
+            ? insertBeforeActionLog(current, `## ${section}\n\n${body}`)
+            : current.trimEnd() + '\n\n## ' + section + '\n\n' + body + '\n';
         }
         const nextBytes = Buffer.byteLength(next, 'utf8');
         const budget = DOC_BUDGETS[resolvedKind] ?? 24 * 1024;
@@ -2154,7 +2142,6 @@ export async function run(argv = []) {
         project,
         tick: tickTargets,
         action,
-        allowPlanUpdate: Boolean(values['allow-plan-update']),
       });
       const trackerPath = project.suite?.PROJECT_TRACKER || path.join(repo.path, 'docs', 'projects', 'in-progress', project.name, `${project.name}_PROJECT_TRACKER.md`);
       const fallbackTracker = path.join(repo.path, 'docs', 'projects', 'in-progress', project.name, 'PROJECT_TRACKER.md');

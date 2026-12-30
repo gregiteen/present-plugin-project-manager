@@ -83,12 +83,7 @@ export function assertPlannedWork({
   tick = null,
   objective = null,
   action = null,
-  allowPlanUpdate = false,
 } = {}) {
-  if (allowPlanUpdate) {
-    return { ok: true, matchedBy: 'plan-update', matchedTask: null };
-  }
-
   const { ids, entries } = extractPlannedTasks(project);
   if (!entries.length) {
     throw new Error(
@@ -140,6 +135,6 @@ export function assertPlannedWork({
   }
 
   throw new Error(
-    `Plan-first violation for ${project?.name || 'project'}: action/objective does not match any planned task in DEVELOPMENT_PLAN.md or PROJECT_TRACKER.md. Update the plan and tracker first (or pass --allow-plan-update when logging a plan rewrite).`
+    `Plan-first violation for ${project?.name || 'project'}: action/objective does not match any planned task in DEVELOPMENT_PLAN.md or PROJECT_TRACKER.md. Read the docs and add the task to the plan/tracker first before executing or logging.`
   );
 }
