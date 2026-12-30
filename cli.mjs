@@ -2246,6 +2246,25 @@ export async function run(argv = []) {
         ...(compacted ? { compacted: { savedTokens: compacted.savedTokens, afterBytes: compacted.afterBytes } } : {}),
       };
       console.log(json ? JSON.stringify(out) : `Logged to ${repo.name}/${project.name} (${target})${mutation.ticked.length ? ` · ticked ${mutation.ticked.length} task(s)` : ''}${compacted ? ` · auto-compacted (-${compacted.savedTokens} tok)` : ''}.`);
+      if (!json) {
+        try {
+          const activeSess = values.session || process.env.ANTIGRAVITY_CONVERSATION_ID || process.env.TR_SESSION_ID || process.env.CLAUDE_SESSION_ID || '';
+          const globalVaultEvents = path.join(globalBrainDirFor(), 'memory-vault', '.events');
+          const repoVaultEvents = path.join(repo.path, '.agent', 'skills', 'total-recall', 'memory-vault', '.events');
+          const cutoffMs = Date.now() - 30 * 60 * 1000;
+          let recentMemoryWrite = false;
+          for (const evDir of [repoVaultEvents, globalVaultEvents]) {
+            if (!fs.existsSync(evDir)) continue;
+            const latestFile = fs.readdirSync(evDir).filter(f => f.endsWith('.jsonl')).sort().pop();
+            if (!latestFile) continue;
+            const st = fs.statSync(path.join(evDir, latestFile));
+            if (st.mtimeMs >= cutoffMs) { recentMemoryWrite = true; break; }
+          }
+          if (!recentMemoryWrite && activeSess) {
+            console.log(`Tip: no 'present remember' recorded in the last 30m — persist any durable fact, decision, or correction discovered.`);
+          }
+        } catch { /* advisory nudge never blocks log */ }
+      }
       return;
     }
     if (subcommand === 'verify') {

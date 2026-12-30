@@ -1,7 +1,10 @@
 /** Read-only, exact-checkout projection for the native local attention contract. */
+import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { isBlockedWorkspace, isExcludedWorkspace, initialState } from './coordinator.mjs';
+import { discoverPortfolio } from './portfolio.mjs';
 import { initialSessionsState, summarizeRepoSessions } from './coordination-sessions.mjs';
 import { initialClaimsState, summarizeRepoClaims, findActiveCollisions } from './coordination-claims.mjs';
 import { initialMessagesState, summarizeRepoMessages } from './coordination-messages.mjs';
@@ -136,6 +139,56 @@ export function projectAttention({projectRoot, registrations, snapshot, sessions
   return {status:'observed',observedAt:snapshot.observedAt,facts:facts.slice(0,8)};
 }
 
+/** Fast (<25 ms) live single-checkout observation fallback when fleet observation store is missing or >15m stale. */
+function observeSingleCheckoutLive(projectRoot, registration, now = Date.now()) {
+  try {
+    const discovered = discoverPortfolio([registration]);
+    const repo = discovered[0];
+    if (!repo || repo.error) return null;
+    const expectedId = registration.project_id;
+    const repositoryId = uuid.test(expectedId ?? '') ? expectedId.toLowerCase() : null;
+    let git = { state: 'non-git' };
+    if (fs.existsSync(path.join(projectRoot, '.git'))) {
+      const env = { ...process.env };
+      for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR']) delete env[k];
+      const st = spawnSync('git', ['-C', projectRoot, 'status', '--porcelain'], { encoding: 'utf8', env, timeout: 1200 });
+      const rev = spawnSync('git', ['-C', projectRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8', env, timeout: 1200 });
+      if (st.status === 0) {
+        const lines = String(st.stdout || '').split('\n').filter(Boolean);
+        const unmerged = lines.filter(l => /^(?:DD|AU|UD|UA|DU|AA|UU) /.test(l)).length;
+        const head = rev.status === 0 ? String(rev.stdout || '').trim() : null;
+        git = {
+          state: unmerged > 0 ? 'conflicted' : lines.length > 0 ? 'dirty' : 'clean',
+          unmerged,
+          ...(head && /^[0-9a-f]{40,64}$/i.test(head) ? { head } : {}),
+        };
+      } else {
+        git = { state: 'unavailable' };
+      }
+    }
+    const projects = (repo.projects || []).map(p => ({
+      key: JSON.stringify([p.lane, p.name]),
+      name: p.name,
+      lane: p.lane,
+      status: p.status ?? p.state,
+    }));
+    return {
+      schemaVersion: 1,
+      observedAt: new Date(now).toISOString(),
+      rows: [{
+        key: projectRoot,
+        name: repo.name,
+        repositoryId,
+        availability: 'observed',
+        git,
+        projects,
+      }],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function readAttention({projectRoot, packageRoot, signal}) {
   if (signal?.aborted || !path.isAbsolute(packageRoot ?? '')) return unavailable();
   try {
@@ -151,10 +204,23 @@ export async function readAttention({projectRoot, packageRoot, signal}) {
     const directory = path.join(brain,'config','project-manager');
     const state = new PluginStateStore(path.join(directory,'portfolio'),'project-manager').read(initialState());
     if (isBlockedWorkspace(projectRoot,state) || isExcludedWorkspace(projectRoot,state)) return notObserved();
-    const snapshot = new PluginStateStore(path.join(directory,'observation'),'project-manager').read(null);
+    const now = Date.now();
+    let snapshot = new PluginStateStore(path.join(directory,'observation'),'project-manager').read(null);
+    const snapAt = snapshot?.observedAt ? Date.parse(snapshot.observedAt) : NaN;
+    const hasFreshRow = Boolean(
+      snapshot?.schemaVersion === 1
+      && Array.isArray(snapshot.rows)
+      && Number.isFinite(snapAt)
+      && (now - snapAt) <= freshnessMs
+      && snapshot.rows.some(r => r.key === projectRoot && r.availability === 'observed')
+    );
+    if (!hasFreshRow) {
+      const liveSnapshot = observeSingleCheckoutLive(projectRoot, registrations[0], now);
+      if (liveSnapshot) snapshot = liveSnapshot;
+    }
     const sessionsState = new PluginStateStore(path.join(directory,'coordination-sessions'),'project-manager').read(initialSessionsState());
     const claimsState = new PluginStateStore(path.join(directory,'coordination-claims'),'project-manager').read(initialClaimsState());
     const messagesState = new PluginStateStore(path.join(directory,'coordination-messages'),'project-manager').read(initialMessagesState());
-    return projectAttention({projectRoot,registrations,snapshot,sessionsState,claimsState,messagesState});
+    return projectAttention({projectRoot,registrations,snapshot,sessionsState,claimsState,messagesState,now});
   } catch {return unavailable();}
 }
