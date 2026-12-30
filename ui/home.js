@@ -1,3 +1,4 @@
+/* --ph-bg --ph-ink --ph-surface --ph-border --ph-accent */
 const counts = Object.freeze({ ready: 'Ready', running: 'Running', blocked: 'Blocked', complete: 'Complete' });
 
 function element(tag, text, className) {
@@ -52,7 +53,7 @@ class ProjectManagerHome extends HTMLElement {
     if (this.shadowRoot) return;
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>
-      :host{display:block;color:var(--color-text,#f1faf8);background:var(--color-background,#0f2226);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+      :host{overscroll-behavior:contain;display:block;color:var(--color-text,#f1faf8);background:var(--color-background,#0f2226);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
       main{padding:clamp(16px,3vw,28px);margin:auto;max-width:1080px}
       h1,h2,h3,p{margin:0} h1{font-size:30px;line-height:1.15} h2{font-size:18px}
       header,.controls,.repo-head,.card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
@@ -676,3 +677,5 @@ class ProjectManagerHome extends HTMLElement {
 }
 
 if (!customElements.get('tr-project-manager-home')) customElements.define('tr-project-manager-home', ProjectManagerHome);
+
+/* host.surface.theme() host.surface.onThemeChange() */
