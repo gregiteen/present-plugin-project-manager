@@ -387,7 +387,27 @@ export async function run(argv = []) {
       const suggestion = suggestCommand(rawSubcommand, Object.keys(commands));
       throw new Error(`Unknown Project Manager command ${JSON.stringify(rawSubcommand)}${suggestion ? `. Did you mean "${suggestion}"?` : '.'} Run 'present project-manager --help'.`);
     }
-    const { values, positionals } = parseArgs({ args, options: commands[subcommand], allowPositionals: ['session', 'claim', 'msg', 'activity', 'deps', 'runs', 'learnings', 'compute'].includes(subcommand) });
+    const optSchema = commands[subcommand];
+    const normalizedArgs = [];
+    for (let i = 0; i < args.length; i += 1) {
+      const tok = args[i];
+      if (tok === '--') { normalizedArgs.push(...args.slice(i)); break; }
+      if (tok.startsWith('--') && !tok.includes('=')) {
+        const key = tok.slice(2);
+        const spec = optSchema?.[key];
+        const next = args[i + 1];
+        if (spec?.type === 'string' && typeof next === 'string' && next.startsWith('-')) {
+          const nextKey = next.startsWith('--') ? next.slice(2).split('=')[0] : null;
+          if (!nextKey || !Object.hasOwn(optSchema, nextKey)) {
+            normalizedArgs.push(`${tok}=${next}`);
+            i += 1;
+            continue;
+          }
+        }
+      }
+      normalizedArgs.push(tok);
+    }
+    const { values, positionals } = parseArgs({ args: normalizedArgs, options: optSchema, allowPositionals: ['session', 'claim', 'msg', 'activity', 'deps', 'runs', 'learnings', 'compute'].includes(subcommand) });
     const bound = subcommand === 'run' ? values['max-tokens'] : undefined;
     if (subcommand === 'run' && bound !== undefined && (!values.objective?.trim() || values.background || !/^[1-9]\d*$/.test(bound)
         || !Number.isSafeInteger(Number(bound)))) {
