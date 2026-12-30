@@ -4,7 +4,7 @@
   "globalLock": false,
   "route": {
     "mode": "auto",
-    "localFallback": false,
+    "localFallback": true,
     "includePaths": [
       ".gitignore",
       "DESIGN.md",
@@ -35,6 +35,7 @@
     ]
   },
   "cloudroom": {
+    "node": "cloud.mesh.ultrachat.app",
     "image": "sha256:c62a70f3f3c3b13dcd6f4407a9ed15254a353e5b7e597095828e168dd4bcfaf9",
     "includePaths": [
       "package.json",
