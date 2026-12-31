@@ -1,7 +1,7 @@
 ---
 name: project-manager
 description: "Own all project documentation, lean living specifications, task-graph execution, Automated CTO supervision, cross-harness coordination, and verified closure across registered repositories."
-version: 0.5.1
+version: 0.5.2
 repo_scoped: false
 ---
 
@@ -70,6 +70,7 @@ present project-manager claim check --paths "src/auth.mjs" --json
 present project-manager claim create --paths "src/auth.mjs" --mode advisory --objective "FEAT-02" --json
 present project-manager msg list --here --unread --json
 present project-manager board --here --json
+present project-manager board --chat --repo <name> --project <name> --json  # scoped, read-only retained workflow messages; never transcript or read/ack mutations
 ```
 
 - **Presence (`session`):** `touch`, `register`, `heartbeat`, `list`, `summary` (L2), `excerpt` (opt-in secret-redacted L3, audited in `coordination-activity`, never auto-injected into preflight), and `end` (auto-releases active session claims unless `--keep-claims` is passed).

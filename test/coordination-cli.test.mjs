@@ -194,3 +194,31 @@ test('CLI end-to-end: session/claim --objective, collision detection, cascade re
     assert.ok(types.has(expected), `Expected activity event ${expected}, got ${[...types].join(', ')}`);
   }
 });
+
+test('Agent Chat watches scoped SSSS messages without mutating read or ack state', async t => {
+  const { runPm } = setupCliFixture(t);
+  const session = await runPm(['session','register','--id','chat-watch-test','--repo','repo-upstream','--harness','terminal','--node','fixture','--project','TEST','--json']);
+  assert.equal(session.code, 0, session.stderr || session.stdout);
+  const first = await runPm(['msg','send','--repo','repo-upstream','--to-session','chat-watch-test','--from-session','chat-watch-test','--project','TEST','--subject','Fixture message','--body','Literal <img> and token=synthetic-placeholder','--json']);
+  assert.equal(first.code,0,first.stderr || first.stdout);
+  const other = await runPm(['msg','send','--to-repo','repo-downstream','--subject','Other repository','--body','Do not project','--json']);
+  assert.equal(other.code,0,other.stderr || other.stdout);
+  const chat = await runPm(['board','--chat','--repo','repo-upstream','--project','TEST','--local','--json']);
+  assert.equal(chat.code,0,chat.stderr || chat.stdout);
+  assert.equal(chat.body.messages.length,1);
+  assert.equal(chat.body.messages[0].state,'sent');
+  assert.equal(chat.body.messages[0].body,'Literal <img> and token=[REDACTED]');
+  assert.equal(chat.body.sessions[0].sessionId,'chat-watch-test');
+  assert.equal(chat.body.source.sync.mode,'local');
+  assert.equal(chat.body.messages[0].checkoutPath,undefined);
+  const rawAfter = await runPm(['msg','list','--repo','repo-upstream','--unread','--json']);
+  assert.equal(rawAfter.body.counts.unread,1);
+  await runPm(['msg','ack','--id',first.body.message.messageId,'--json']);
+  await runPm(['msg','resolve','--id',first.body.message.messageId,'--json']);
+  const resolved = await runPm(['board','--chat','--repo','repo-upstream','--json']);
+  assert.equal(resolved.body.messages[0].state,'resolved');
+  assert.equal(resolved.body.messages.length,1);
+  const unrelated = await runPm(['board','--chat','--repo','repo-upstream','--project','OTHER','--json']);
+  assert.equal(unrelated.body.messages.length,0);
+  assert.equal((await runPm(['board','--chat','--json'])).code,1);
+});

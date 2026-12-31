@@ -133,7 +133,7 @@ export async function syncCoordinationCommand({
     const envelope = await response.json();
     const rawStdout = String(envelope?.stdout ?? envelope?.output ?? '').trim();
     const combinedErr = `${rawStdout}\n${String(envelope?.stderr || envelope?.error || '')}`;
-    if (/Unknown option ['"]--local['"]|Unknown Project Manager command|Unknown runs action/i.test(combinedErr)) {
+    if (/Unknown option ['"]--(?:local|chat)['"]|Unknown Project Manager command|Unknown runs action/i.test(combinedErr)) {
       return {
         forwarded: false,
         sync: { mode: 'local-fallback', ok: false, reason: 'remote-plugin-upgrade-needed' },
@@ -167,6 +167,7 @@ export async function syncCoordinationCommand({
 export function formatRemoteCoordinationHuman(subcommand, action, payload) {
   if (!payload || typeof payload !== 'object') return String(payload ?? '');
   if (payload.ok === false) return `Project Manager [cloud]: ${payload.error || payload.reason || 'Remote coordination command failed.'}`;
+  if (subcommand === 'board' && payload.scope) return `Agent Chat [cloud]: ${payload.counts?.total ?? 0} retained workflow message(s), ${payload.sessionCounts?.live ?? 0} live session(s).`;
   if (subcommand === 'board') {
     return `Board [cloud]: ${payload.sessions?.counts?.live ?? 0} live session(s), ${payload.claims?.counts?.active ?? 0} active claim(s)${payload.collisions?.length ? ` (${payload.collisions.length} collision(s))` : ''}, ${payload.messages?.counts?.unread ?? 0} unread / ${payload.messages?.counts?.unresolved ?? 0} unresolved message(s), ${payload.dependencies?.count ?? 0} dependency edge(s).`;
   }

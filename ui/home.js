@@ -50,7 +50,7 @@ class ProjectManagerHome extends HTMLElement {
   }
 
   connectedCallback() {
-    if (this.shadowRoot) return;
+    if (this.shadowRoot) { this.startChatWatch(); return; }
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>
       :host{overscroll-behavior:contain;display:block;color:var(--color-text,#f1faf8);background:var(--color-background,#0f2226);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
@@ -103,6 +103,15 @@ class ProjectManagerHome extends HTMLElement {
       .board-box li{margin-bottom:6px;overflow-wrap:anywhere}
       .board-actions{display:inline-flex;flex-wrap:wrap;gap:6px;margin-left:6px;vertical-align:middle}
       .board-btn{min-height:44px;min-width:44px;padding:0 10px;font-size:12px}
+      .chat-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:12px 0}
+      .chat-controls label{display:flex;flex-direction:column;align-items:stretch;min-width:0;font-size:12px}
+      .chat-controls input{min-height:44px;min-width:0;color:inherit;background:var(--color-background,#0f2226);border:1px solid var(--color-border,#416568);border-radius:4px;padding:0 10px;font:inherit}
+      .chat-controls select{width:100%;min-width:0}
+      .chat-list{display:grid;gap:8px;max-height:580px;overflow:auto;overscroll-behavior:contain}
+      .chat-row{background:var(--color-background,#0f2226);border:1px solid var(--color-border,#416568);border-radius:8px;padding:12px;min-width:0;overflow-wrap:anywhere}
+      .chat-body{white-space:pre-wrap;margin:8px 0;font-size:14px}
+      .chat-meta{font-size:12px;color:var(--color-muted,#b3ccc7);overflow-wrap:anywhere}
+      .chat-status{margin:8px 0;font-size:13px}
       @media(max-width:520px){label{align-items:flex-start;flex-direction:column} select{max-width:100%}}
     </style><main>
       <header><h1>Project Manager</h1><button type="button" class="refresh-btn">Refresh</button></header>
@@ -111,6 +120,20 @@ class ProjectManagerHome extends HTMLElement {
       <section class="board cto-runs-top" aria-label="Active CTO Runs" hidden></section>
       <div class="totals" aria-label="Project counts"></div>
       <p class="jobs muted" aria-label="Job counts"></p>
+      <section class="board agent-chat" aria-label="Agent Chat">
+        <header><h2>Agent Chat</h2><button type="button" class="chat-refresh">Refresh chat</button></header>
+        <p class="muted">Watch explicitly posted project messages. Private conversations and external transcripts are not included.</p>
+        <div class="chat-controls">
+          <label>Repository<select class="chat-repo"><option value="">Choose repository</option></select></label>
+          <label>Source<select class="chat-source"><option value="">Connected coordination store</option><option value="local">This host only</option></select></label>
+          <label>Project<select class="chat-project"><option value="">All projects</option></select></label>
+          <label>Session<select class="chat-session"><option value="">All sessions</option></select></label>
+          <label>State<select class="chat-state"><option value="">All states</option><option>sent</option><option>delivered</option><option>read</option><option>acknowledged</option><option>resolved</option></select></label>
+          <label>Search<input type="search" class="chat-search"></label>
+        </div>
+        <p class="chat-status muted" role="status" aria-live="polite">Choose a repository to start watching.</p>
+        <div class="chat-list" aria-label="Workflow messages"></div>
+      </section>
       <section class="board activity-board" aria-label="Repository Activity Board" hidden></section>
       <div class="controls">
         <label>Repository <select class="repo-filter"><option value="">All repositories</option></select></label>
@@ -124,13 +147,13 @@ class ProjectManagerHome extends HTMLElement {
           <option value="complete">Complete</option>
         </select></label>
       </div>
-      <p class="muted" role="status">Loading project status…</p>
+      <p class="project-feedback muted" role="status">Loading project status…</p>
       <p role="alert"></p><div class="results"></div>
     </main>`;
     this.filter = root.querySelector('.repo-filter');
     this.statusFilter = root.querySelector('.status-filter');
     this.refreshButton = root.querySelector('.refresh-btn');
-    this.feedback = root.querySelector('[role="status"]');
+    this.feedback = root.querySelector('.project-feedback');
     this.alert = root.querySelector('[role="alert"]');
     this.controls = root.querySelector('.totals');
     this.execution = root.querySelector('.execution');
@@ -138,6 +161,22 @@ class ProjectManagerHome extends HTMLElement {
     this.ctoRunsTopEl = root.querySelector('.cto-runs-top');
     this.jobs = root.querySelector('.jobs');
     this.boardEl = root.querySelector('.activity-board');
+    this.chatRepo = root.querySelector('.chat-repo');
+    this.chatProject = root.querySelector('.chat-project');
+    this.chatSource = root.querySelector('.chat-source');
+    this.chatSession = root.querySelector('.chat-session');
+    this.chatState = root.querySelector('.chat-state');
+    this.chatSearch = root.querySelector('.chat-search');
+    this.chatStatus = root.querySelector('.chat-status');
+    this.chatList = root.querySelector('.chat-list');
+    root.querySelector('.chat-refresh').addEventListener('click', () => void this.refreshChat());
+    this.chatRepo.addEventListener('change', () => { this.populateChatProjects(); this.changeChatScope(); });
+    this.chatProject.addEventListener('change', () => this.changeChatScope());
+    this.chatSource.addEventListener('change', () => this.changeChatScope());
+    this.chatSession.addEventListener('change', () => this.renderChat());
+    this.chatState.addEventListener('change', () => this.renderChat());
+    this.chatSearch.addEventListener('input', () => this.renderChat());
+    this.startChatWatch();
     this.results = root.querySelector('.results');
     this.refreshButton.addEventListener('click', () => void this.refresh());
     this.filter.addEventListener('change', () => this.renderResults());
@@ -228,6 +267,7 @@ class ProjectManagerHome extends HTMLElement {
         ...result.repositories.map(repo => new Option(repo.name, repo.path)));
       this.filter.value = result.repositories.some(repo => repo.path === selected) ? selected : '';
       this.feedback.textContent = `Updated ${new Date(result.generatedAt).toLocaleTimeString()}`;
+      this.populateChatRepositories();
       this.renderResults();
     } catch (error) {
       this.report = null;
@@ -241,6 +281,128 @@ class ProjectManagerHome extends HTMLElement {
     } finally {
       this.refreshButton.disabled = false;
     }
+  }
+
+  startChatWatch() {
+    if (this.chatTimer) return;
+    this.chatTimer = setInterval(() => {
+      if (this.isConnected && !document.hidden && this.chatRepo?.value) void this.refreshChat();
+    }, 15000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this.chatTimer);
+    this.chatTimer = null;
+    this.chatGeneration = (this.chatGeneration ?? 0) + 1;
+    this.chatPending = null;
+  }
+
+  populateChatRepositories() {
+    const selected = this.chatRepo.value;
+    const repos = this.report?.repositories ?? [];
+    this.chatRepo.replaceChildren(new Option('Choose repository', ''),
+      ...repos.filter(r => r.name).map(r => new Option(r.name, r.name)));
+    this.chatRepo.value = repos.some(r => r.name === selected) ? selected : '';
+    this.populateChatProjects();
+    if (selected !== this.chatRepo.value) this.changeChatScope();
+    else if (selected) void this.refreshChat();
+  }
+
+  populateChatProjects() {
+    const prev = this.chatProject.value;
+    const repo = this.report?.repositories?.find(r => r.name === this.chatRepo.value);
+    const projects = repo?.projects ?? [];
+    this.chatProject.replaceChildren(new Option('All projects', ''),
+      ...projects.map(p => new Option(p.name, p.name)));
+    this.chatProject.value = projects.some(p => p.name === prev) ? prev : '';
+  }
+
+  changeChatScope() {
+    this.chatGeneration = (this.chatGeneration ?? 0) + 1;
+    this.chatPending = null;
+    this.chatData = null;
+    this.chatError = false;
+    this.chatSession.replaceChildren(new Option('All sessions', ''));
+    this.chatList.replaceChildren();
+    this.chatStatus.textContent = this.chatRepo.value ? 'Loading workflow messages…' : 'Choose a repository to start watching.';
+    if (this.chatRepo.value) void this.refreshChat();
+  }
+
+  async refreshChat() {
+    const repo = this.chatRepo?.value;
+    if (!repo || !this.bridge?.run || this.chatPending || !this.isConnected) return;
+    const generation = this.chatGeneration ?? 0;
+    const request = {};
+    this.chatPending = request;
+    const selectedProject = this.chatProject.value;
+    try {
+      const args = ['--chat', '--repo', repo, '--json'];
+      if (selectedProject) args.push('--project', selectedProject);
+      if (this.chatSource.value === 'local') args.push('--local');
+      const reply = await this.bridge.run('board', args);
+      const output = reply?.output ?? reply;
+      const data = typeof output === 'string' ? JSON.parse(output) : output;
+      if (reply?.success === false || data?.ok !== true || !data.scope ||
+          !Array.isArray(data.messages) || !Array.isArray(data.sessions)) throw new Error('Agent Chat data unavailable');
+      if (!this.isConnected || generation !== (this.chatGeneration ?? 0)) return;
+      if (String(data.scope.repoName ?? '').toLowerCase() !== repo.toLowerCase() || (data.scope.projectName ?? '') !== selectedProject) throw new Error('Agent Chat scope mismatch');
+      this.chatData = data;
+      this.chatError = false;
+      const ids = new Map(data.sessions.map(a => [a.sessionId, a]));
+      for (const m of data.messages) {
+        if (m.from?.sessionId && !ids.has(m.from.sessionId)) ids.set(m.from.sessionId, {sessionId:m.from.sessionId, harness:m.from.harness, node:m.from.node});
+        if (m.to?.kind === 'session' && m.to.target && !ids.has(m.to.target)) ids.set(m.to.target, {sessionId:m.to.target});
+      }
+      const selected = this.chatSession.value;
+      this.chatSession.replaceChildren(new Option('All sessions', ''),
+        ...[...ids.values()].map(a => new Option([a.sessionId, a.harness, a.node, a.freshness].filter(Boolean).join(' · '), a.sessionId)));
+      this.chatSession.value = ids.has(selected) ? selected : '';
+      this.renderChat();
+    } catch {
+      if (!this.isConnected || generation !== (this.chatGeneration ?? 0)) return;
+      this.chatError = true;
+      this.renderChat();
+    } finally {
+      if (this.chatPending === request) this.chatPending = null;
+    }
+  }
+
+  renderChat() {
+    const data = this.chatData;
+    if (!data) {
+      this.chatList.replaceChildren();
+      this.chatStatus.textContent = this.chatError ? 'Chat unavailable. No current data.' : (this.chatRepo.value ? 'Loading workflow messages…' : 'Choose a repository to start watching.');
+      return;
+    }
+    const sync = data.sync ?? data.source?.sync;
+    const mode = sync?.mode === 'cloud' && sync?.ok === true ? 'Cloud'
+      : sync?.mode === 'local-fallback' || sync?.ok === false ? 'Local fallback (cloud unavailable)' : 'Local node only';
+    const generated = new Date(data.generatedAt);
+    const timestamp = Number.isFinite(generated.getTime()) ? generated.toLocaleTimeString() : 'unknown';
+    const rows = data.messages.filter(m => {
+      if (this.chatState.value && m.state !== this.chatState.value) return false;
+      const sid = this.chatSession.value;
+      if (sid && m.from?.sessionId !== sid && !(m.to?.kind === 'session' && m.to.target === sid)) return false;
+      const query = this.chatSearch.value.trim().toLowerCase();
+      return !query || [m.subject, m.body, m.threadId, m.from?.actor, m.from?.harness, m.from?.node, m.to?.target].some(x => String(x ?? '').toLowerCase().includes(query));
+    });
+    this.chatStatus.textContent = `${this.chatError ? 'Offline · last known ' + mode + ' snapshot' : mode} · ${data.source?.node ?? 'node unknown'} · ${timestamp} · ${rows.length}/${data.counts?.total ?? data.messages.length} messages · ${data.sessionCounts?.live ?? 0} live sessions · ${data.sessionCounts?.stale ?? 0} stale`;
+    if (!rows.length) {
+      this.chatList.replaceChildren(element('p', data.messages.length ? 'No messages match the filters.' : 'No retained workflow messages in this scope.', 'muted'));
+      return;
+    }
+    this.chatList.replaceChildren(...rows.map(m => {
+      const row = element('article', null, 'chat-row');
+      const head = element('header');
+      head.append(element('strong', m.subject || '(No subject)'), pill(m.type || 'message', m.urgency === 'high' ? 'warn' : 'info'), pill(m.state || 'unknown'));
+      const from = [m.from?.actor, m.from?.harness, m.from?.node, m.from?.sessionId].filter(Boolean).join(' · ') || 'Unknown sender';
+      const to = [m.to?.kind, m.to?.target].filter(Boolean).join(':') || 'Unknown recipient';
+      const date = new Date(m.createdAt);
+      row.append(head, element('p', `${from} → ${to}`, 'chat-meta'),
+        element('p', [m.projectName, Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Unknown time', m.threadId ? `Thread ${m.threadId}` : ''].filter(Boolean).join(' · '), 'chat-meta'),
+        element('p', m.body || '(No message body)', 'chat-body'));
+      return row;
+    }));
   }
 
   matchesStatusFilter(project) {

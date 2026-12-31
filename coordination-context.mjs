@@ -4,6 +4,32 @@ import { listClaims } from './coordination-claims.mjs';
 import { listMessages } from './coordination-messages.mjs';
 import { listActivity, recordActivity } from './coordination-activity.mjs';
 
+// Owner-visible projection of deliberately posted workflow messages, never transcripts.
+export function buildAgentChat(messagesStore, sessionsStore, scope, { now = Date.now, node = null, sync = null } = {}) {
+  if (!scope.repoName && !scope.checkoutPath && !scope.repositoryId) throw new Error('Agent Chat requires an explicit repository scope.');
+  const nowMs = typeof now === 'function' ? now() : now;
+  const clean = value => value == null ? null : redactSecrets(value).text;
+  const data = listMessages(messagesStore, { repoName: scope.repoName, checkoutPath: scope.checkoutPath, repositoryId: scope.repositoryId, toProject: scope.projectName }, { now: nowMs });
+  const sessions = listSessions(sessionsStore, { repo: scope.repoName, checkoutPath: scope.checkoutPath, repositoryId: scope.repositoryId, projectName: scope.projectName, all: true }, { now: nowMs });
+  return {
+    ok: true, schemaVersion: 1, generatedAt: data.generatedAt,
+    scope: { repoName: clean(scope.repoName), projectName: clean(scope.projectName) },
+    source: { node: clean(node), sync: sync ?? { mode: 'local', ok: true } },
+    counts: data.counts, sessionCounts: sessions.counts,
+    messages: data.messages.map(m => ({
+      messageId: clean(m.messageId), threadId: clean(m.threadId), type: clean(m.type), urgency: clean(m.urgency),
+      state: clean(m.state), subject: clean(m.subject), body: clean(m.body), projectName: clean(m.projectName),
+      createdAt: clean(m.createdAt), updatedAt: clean(m.stateHistory?.at(-1)?.at ?? m.createdAt),
+      from: { actor: clean(m.from?.actor), sessionId: clean(m.from?.sessionId), harness: clean(m.from?.harness), node: clean(m.from?.node) },
+      to: { kind: clean(m.to?.kind), target: clean(m.to?.kind === 'worktree' ? '[worktree]' : m.to?.target) },
+    })),
+    sessions: sessions.sessions.map(s => ({
+      sessionId: clean(s.sessionId), projectName: clean(s.projectName), harness: clean(s.harness),
+      node: clean(s.node), freshness: clean(s.freshness), status: clean(s.status), lastActivityAt: clean(s.lastActivityAt),
+    })),
+  };
+}
+
 export const MAX_EXCERPT_BYTES = 4096;
 export const MAX_EXCERPT_LINES = 80;
 

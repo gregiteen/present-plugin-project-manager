@@ -21,7 +21,7 @@ import { initialClaimsState, createClaim, renewClaim, releaseClaim, releaseClaim
 import { initialMessagesState, sendMessage, listMessages, readMessage, ackMessage, resolveMessage, steerMetaharnessJob, escalateToOperatorAlerts } from './coordination-messages.mjs';
 import { recordActivity, listActivity, readActivityChanges } from './coordination-activity.mjs';
 import { initialDependenciesState, addDependency, removeDependency, listDependencies, notifyDependents } from './coordination-dependencies.mjs';
-import { buildSessionSummary, retrieveSessionExcerpt } from './coordination-context.mjs';
+import { buildSessionSummary, retrieveSessionExcerpt, buildAgentChat } from './coordination-context.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createRun, updateRun, listRuns, superviseRuns, needsHumanRuns, intakeSystemRun, notifyTerminalRun, normalizeCallerSession } from './run-supervisor.mjs';
 import { assertPlannedWork } from './plan-guard.mjs';
@@ -255,7 +255,7 @@ const commands = {
     node: { type: 'string' },
     actor: { type: 'string' },
   },
-  board: { ...readScope, local: { type: 'boolean' } },
+  board: { ...readScope, local: { type: 'boolean' }, chat: { type: 'boolean' } },
 };
 
 function localCheckout(input) {
@@ -493,6 +493,8 @@ export async function run(argv = []) {
     };
     if (['auto-advance', 'log', 'doc', 'compact', 'init-vault', 'verify', 'run', 'execute'].includes(subcommand) && selected.repo) assertNotHeld(selected.repo);
 
+    if (subcommand === 'board' && values.chat && !selected.repo) throw new Error('Agent Chat requires --repo or --here.');
+    let chatSync = null;
     const hasLocalRegisteredRepos = () => registry().some(r => r.enabled && typeof r.path === 'string' && fs.existsSync(r.path));
     if (['session', 'claim', 'msg', 'board', 'runs', 'recommendations', 'execute', 'cto-status', 'learnings'].includes(subcommand)
         || (subcommand === 'run' && Boolean(values.execute))) {
@@ -597,6 +599,7 @@ export async function run(argv = []) {
           localOnly: Boolean(values.local),
           timeoutMs: syncTimeoutMs,
         });
+        if (subcommand === 'board' && values.chat && !remote.forwarded) chatSync = remote.sync;
         if (remote.forwarded) {
           const cloudMissingCheckout = subcommand === 'run'
             && values.execute
@@ -1599,7 +1602,8 @@ export async function run(argv = []) {
       const messagesStore = new PluginStateStore(path.join(baseDir, 'coordination-messages'), 'project-manager');
       const depsStore = new PluginStateStore(path.join(baseDir, 'coordination-dependencies'), 'project-manager');
       const activityStore = new PluginStateStore(path.join(baseDir, 'coordination-activity'), 'project-manager');
-      const allRepos = discover();
+      if (values.chat && !selected.repo) throw new Error('Agent Chat requires --repo or --here.');
+      const allRepos = values.chat ? [] : discover();
       let target = { checkoutPath: checkout, repositoryId: null, repoName: selected.repo ?? null };
       if (selected.repo) {
         const matched = tryDiscoverRepo(selected.repo);
@@ -1609,6 +1613,11 @@ export async function run(argv = []) {
           const repositoryId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(idPart) ? idPart.toLowerCase() : null;
           target = { checkoutPath: r.path, repositoryId, repoName: r.name };
         }
+      }
+      if (values.chat) {
+        const out = buildAgentChat(messagesStore, sessionsStore, { ...target, projectName: selected.project }, { node: os.hostname(), sync: chatSync });
+        console.log(json ? JSON.stringify(out) : `Agent Chat: ${out.counts.total} retained workflow message(s), ${out.sessionCounts.live} live session(s).`);
+        return;
       }
       const repoFilter = target.checkoutPath || target.repositoryId ? null : selected.repo;
       const sessions = listSessions(sessionsStore, { repo: repoFilter, checkoutPath: target.checkoutPath, repositoryId: target.repositoryId });

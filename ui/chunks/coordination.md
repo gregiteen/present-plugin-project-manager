@@ -17,5 +17,5 @@ data:
 
 <section aria-labelledby="project-manager-coord-heading">
   <h2 id="project-manager-coord-heading">Cross-harness coordination &amp; fleet awareness</h2>
-  <p>Track live agent sessions, path claims, collision alerts, inbox messages, dependency notifications, and Mesh observations.</p>
+  <p>Track live agent sessions, path claims, collision alerts, inbox messages, dependency notifications, and Mesh observations. Agent Chat in the Project Manager Home shows explicitly posted, repository-scoped workflow messages with a read-only watch and connection status.</p>
 </section>

@@ -26,3 +26,7 @@ Use charcoal teal surfaces, mint focus outlines, and readable light text. State 
 ## Closure on the Home surface
 
 The Home surface states the process above every list: a job enters through Project Manager, Project Manager submits it to the orchestrator, and the run stays open until the changes are deployed and the documents are updated. Show the closure verdict for the latest submission beside the project status, and list the unmet checklist items by name — orchestrator result, full gate, review and landing, project documents, deployment. Never render `Complete` for a project whose closure is still open, and never hide a missing item behind a generic status: render `Awaiting orchestrator`, `Gate pending`, `Awaiting landing`, `Held for authorization`, `Docs pending`, `Awaiting deploy` and `Lost orchestration job` verbatim, with the recorded reason. A lost job is shown as an alert, not as progress. Keep the open-item count in the totals row so an operator can see the final step is still pending at a glance.
+
+## Agent Chat watch
+
+A repository must be selected before the read-only conversation watch starts. Use project, participant, state and text filters; show retained messages with timestamps, source node, connection and session freshness. Refresh only while the Home is visible; when disconnected, label the last successful snapshot rather than imply current activity. Render message text as text, not HTML. Private conversations are not collected.
