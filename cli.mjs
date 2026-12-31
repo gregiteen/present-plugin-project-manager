@@ -22,7 +22,7 @@ import { initialMessagesState, sendMessage, listMessages, readMessage, ackMessag
 import { recordActivity, listActivity, readActivityChanges } from './coordination-activity.mjs';
 import { initialDependenciesState, addDependency, removeDependency, listDependencies, notifyDependents } from './coordination-dependencies.mjs';
 import { buildSessionSummary, retrieveSessionExcerpt, buildAgentChat } from './coordination-context.mjs';
-import { exactHomeScope, projectHomeSummary, projectHomeChat } from './home-projection.mjs';
+import { readHomeProjection } from './home-reader.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createRun, updateRun, listRuns, superviseRuns, needsHumanRuns, intakeSystemRun, notifyTerminalRun, normalizeCallerSession } from './run-supervisor.mjs';
 import { assertPlannedWork } from './plan-guard.mjs';
@@ -501,21 +501,7 @@ export async function run(argv = []) {
       const active = detectCurrentRegisteredRepo(registry());
       const currentRepo = active ? active.name || path.basename(active.path) : undefined;
       const localRepos = discover(currentRepo ? { repo: currentRepo } : {});
-      if (subcommand === 'home-summary') {
-        const report = portfolioReport(localRepos, store.read(initialState()), { identify, execution: metaharnessClient().availability() });
-        console.log(JSON.stringify(projectHomeSummary(report)));
-      } else {
-        const targetRepo = exactHomeScope(localRepos, values['repo-name'], values['project-name'], currentRepo);
-        const [idPart] = JSON.parse(identify(JSON.stringify([targetRepo.path, ''])));
-        const repositoryId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(idPart) ? idPart.toLowerCase() : null;
-        const base = path.join(globalBrainDirFor(), 'config', 'project-manager');
-        const snapshot = buildAgentChat(
-          new PluginStateStore(path.join(base, 'coordination-messages'), 'project-manager'),
-          new PluginStateStore(path.join(base, 'coordination-sessions'), 'project-manager'),
-          { repoName:targetRepo.name, checkoutPath:targetRepo.path, repositoryId, projectName:values['project-name'] },
-          { sync:{mode:'local',ok:true} });
-        console.log(JSON.stringify(projectHomeChat(snapshot)));
-      }
+      console.log(JSON.stringify(readHomeProjection({repositories:localRepos,state:store.read(initialState()),identify,globalBrain:globalBrainDirFor(),chat:subcommand==='home-chat',repoName:values['repo-name'],projectName:values['project-name'],currentRepo})));
       return;
     }
     if (subcommand === 'board' && values.chat && !selected.repo) throw new Error('Agent Chat requires --repo or --here.');

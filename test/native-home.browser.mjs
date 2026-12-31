@@ -11,20 +11,22 @@ const {validateOperation}=await import(pathToFileURL(path.join(hostRoot,'scoped-
 const {chromium}=createRequire(path.join(process.env.TR_PACKAGE_ROOT||hostRoot,'package.json'))('playwright');
 const manifest=JSON.parse(await readFile(new URL('../plugin.json',import.meta.url)));
 const plugin={valid:true,id:manifest.id,manifest};
-for(const op of ['status','board','auto-advance','msg','execute','compact'])assert.throws(()=>validateOperation(plugin,op,[]));
+for(const op of ['status','board','auto-advance','msg','execute','compact','home-summary','home-chat'])assert.throws(()=>validateOperation(plugin,op,[]));
 assert.throws(()=>validateOperation(plugin,'home-summary',['/private/fixture']));
 assert.throws(()=>validateOperation(plugin,'home-chat',['--checkout','/private/fixture']));
-assert.doesNotThrow(()=>validateOperation(plugin,'home-chat',['--repo-name','demo','--project-name','A']));
+assert.throws(()=>validateOperation(plugin,'home-chat',['--repo-name','demo','--project-name','A']));
 const report={ok:true,schemaVersion:1,source:'selected-host',generatedAt:'2026-12-31T00:00:00Z',complete:true,repositories:[{name:'demo',available:true,projects:[{name:'ALPHA',status:'ready',lane:'in-progress',tasks:{done:3,total:4}}]}]};
 const chat={ok:true,schemaVersion:1,source:'selected-host',generatedAt:report.generatedAt,scope:{repoName:'demo',projectName:''},messages:[{subject:'Fixture message',body:'Literal <img> text',createdAt:report.generatedAt,state:'sent',from:{actor:'agent'},to:{kind:'repo',target:'demo'}}],sessions:[],total:1};
 const scope={node:{id:'node-1',name:'Selected host',online:true,local:true},workspace:{id:'global',name:'Global'},account:'operator'};
 const key=JSON.stringify(['node-1','operator','global',null]);const calls=[];
 const server=createServer(async(req,res)=>{
  const p=new URL(req.url,'http://localhost').pathname;
- if(p==='/'){res.setHeader('Content-Type','text/html');return res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><tr-project-manager-home></tr-project-manager-home><script type="module">import {createScopedHost} from "/host.js";import "/owner.js";const h=createScopedHost({pluginId:"project-manager",selection:{},request:async(path,init)=>{const r=await fetch(path,{method:init.method,headers:{"Content-Type":"application/json"},body:JSON.stringify(init.body)});if(!r.ok)throw Error("Unavailable");return r.json();}});document.querySelector("tr-project-manager-home").host=h;window.fixtureHost=h;await h.resolve();</script>');}
+ if(p==='/'){res.setHeader('Content-Type','text/html');return res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><tr-project-manager-home></tr-project-manager-home><script type="module">import {createScopedHost} from "/host.js";import "/owner.js";const h=createScopedHost({pluginId:"project-manager",selection:{},request:async(path,init)=>{const r=await fetch(path,{method:init.method,headers:{"Content-Type":"application/json"},body:JSON.stringify(init.body)});if(!r.ok)throw Error("Unavailable");return r.json();}});if(!h.projectManagerSummary){window.typedFixture=true;h.projectManagerSummary=()=>fetch("/api/project-manager/home-summary",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(r=>r.json());h.projectManagerChat=input=>fetch("/api/project-manager/home-chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)}).then(r=>r.json());}document.querySelector("tr-project-manager-home").host=h;window.fixtureHost=h;await h.resolve();</script>');}
  if(p==='/host.js'||p==='/owner.js'){res.setHeader('Content-Type','text/javascript');return res.end(await readFile(p==='/host.js'?path.join(hostRoot,'ui/scoped-host.js'):new URL('../ui/home.js',import.meta.url)));}
  let body='';for await(const chunk of req)body+=chunk;const x=JSON.parse(body||'{}');res.setHeader('Content-Type','application/json');
  if(p.endsWith('/scope'))return res.end(JSON.stringify({ok:true,scope,scopeKey:key}));
+ if(p.endsWith('/home-summary')){calls.push('home-summary');return res.end(JSON.stringify(report));}
+ if(p.endsWith('/home-chat')){calls.push('home-chat');assert.equal(x.repoName,'demo');return res.end(JSON.stringify(chat));}
  if(p.endsWith('/plugin-read')){try{validateOperation(plugin,x.operation,x.args);calls.push(x.operation);return res.end(JSON.stringify({ok:true,scope,scopeKey:key,exitCode:0,result:x.operation==='home-summary'?report:chat}));}catch{res.writeHead(403);return res.end('{}');}}
  res.writeHead(404);res.end('{}');
 });
@@ -40,5 +42,5 @@ try{
  await owner.getByText('Literal <img> text',{exact:true}).waitFor();assert.equal(await owner.locator('img').count(),0);
  assert.equal(await owner.locator('input[type=checkbox]').count(),0);assert.equal(await owner.locator('a').count(),0);
  assert.deepEqual(calls,['home-summary','home-chat']);assert.deepEqual(errors,[]);
- console.log('Mounted owner at 390px: actual host client, validator, progress, scoped retained chat, no write controls.');
+ console.log('Mounted owner at 390px: '+(await page.evaluate(()=>window.typedFixture)?'typed callback fixture (host callback not yet present)':'actual typed client')+', validator denies generic operations, progress, scoped retained chat, no write controls.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

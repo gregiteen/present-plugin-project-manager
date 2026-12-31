@@ -49,7 +49,7 @@ class ProjectManagerHome extends HTMLElement {
   disconnectedCallback(){this.unsub?.();this.unsub=null;clearInterval(this.timer);this.timer=null;this.generation=(this.generation||0)+1;this.chatGeneration=(this.chatGeneration||0)+1;this.pending=null;this.chatPending=null;}
   bind(){
     this.unsub?.();this.unsub=null;
-    if(!this.bridge?.run||!this.q)return;
+    if(!this.q)return;if(!this.bridge?.projectManagerSummary||!this.bridge?.projectManagerChat){this.feedback('Authenticated Project Manager service unavailable',true);return;}
     this.unsub=this.bridge.onScopeChange?.(()=>this.scopeChanged());
     this.scopeChanged();
   }
@@ -57,7 +57,7 @@ class ProjectManagerHome extends HTMLElement {
     this.generation=(this.generation||0)+1;this.pending=null;this.report=null;this.chatData=null;this.chatGeneration=(this.chatGeneration||0)+1;this.chatPending=null;
     this.q('.refresh').disabled=false;this.q('.list').replaceChildren();this.q('.metrics').replaceChildren();this.q('.chat-list').replaceChildren();
     this.q('.chat-repo').replaceChildren(new Option('Repository',''));this.populateProjects();this.q('.chat-status').textContent='';
-    if(this.bridge.scope&&this.bridge.scope.status!=='ready'){this.feedback('Selected scope unavailable',true);return;}
+    if(!this.bridge.scope||this.bridge.scope.status!=='ready'||this.bridge.scope.view?.node?.local!==true||this.bridge.scope.view?.node?.online!==true||this.bridge.scope.view?.node?.id==='local'||this.bridge.scope.view?.workspace?.id!=='global'||this.bridge.scope.view?.profile){this.feedback('Selected scope unavailable',true);return;}
     this.refresh();
   }
   feedback(s,bad=false){const n=this.q('.status');n.textContent=s;n.dataset.tone=bad?'bad':'ok';}
@@ -67,9 +67,9 @@ class ProjectManagerHome extends HTMLElement {
     if(tab==='chat')this.refreshChat();
   }
   async refresh(){
-    if(!this.bridge?.run||this.pending||!this.isConnected)return;
+    if(!this.bridge?.projectManagerSummary||this.pending||!this.isConnected)return;
     const gen=this.generation,request={};this.pending=request;this.feedback('Refreshing…');this.q('.refresh').disabled=true;
-    try {const data=output(await this.bridge.run('home-summary',['--json']));
+    try {const data=output(await this.bridge.projectManagerSummary());
       if(!this.isConnected||gen!==this.generation)return;
       if(data?.ok!==true||data.schemaVersion!==1||data.source!=='selected-host'||!Array.isArray(data.repositories))throw Error('Unavailable');
       this.report=data;this.feedback((data.complete?'':'Partial · ')+'Selected host · '+updated(data.generatedAt),!data.complete);
@@ -95,12 +95,11 @@ class ProjectManagerHome extends HTMLElement {
   populateProjects(){const p=this.q('.chat-project'),old=p.value,repo=this.report?.repositories?.find(r=>r.name===this.q('.chat-repo').value);p.replaceChildren(new Option('All projects',''),...(repo?.projects||[]).map(x=>new Option(x.name,x.name)));p.value=repo?.projects?.some(x=>x.name===old)?old:'';}
   changeChat(){this.chatGeneration=(this.chatGeneration||0)+1;this.chatPending=null;this.chatData=null;this.q('.chat-list').replaceChildren();this.q('.chat-session').replaceChildren(new Option('All sessions',''));this.refreshChat();}
   async refreshChat(){
-    if(!this.isConnected||this.tab!=='chat'||this.chatPending||!this.bridge?.run)return;
+    if(!this.isConnected||this.tab!=='chat'||this.chatPending||!this.bridge?.projectManagerChat)return;
     const repo=this.q('.chat-repo').value,proj=this.q('.chat-project').value;
     if(!repo){this.q('.chat-status').textContent='Choose a repository';return;}
     const gen=this.chatGeneration||0,request={};this.chatPending=request;this.q('.chat-status').textContent='Refreshing messages…';
-    try{const args=['--repo-name',repo,'--json'];if(proj)args.push('--project-name',proj);
-      const data=output(await this.bridge.run('home-chat',args));if(!this.isConnected||gen!==(this.chatGeneration||0))return;
+    try{const data=output(await this.bridge.projectManagerChat({repoName:repo,...(proj?{projectName:proj}:{})}));if(!this.isConnected||gen!==(this.chatGeneration||0))return;
       if(data?.ok!==true||data.schemaVersion!==1||data.source!=='selected-host'||data.scope?.repoName!==repo||(data.scope?.projectName||'')!==proj||!Array.isArray(data.messages)||!Array.isArray(data.sessions))throw Error('Scope unavailable');
       this.chatData=data;const sel=this.q('.chat-session'),prev=sel.value;sel.replaceChildren(new Option('All sessions',''),...data.sessions.map(s=>new Option([s.harness,s.sessionId].filter(Boolean).join(' · '),s.sessionId)));if(data.sessions.some(s=>s.sessionId===prev))sel.value=prev;this.renderChat();
     }catch{if(this.isConnected&&gen===(this.chatGeneration||0)){this.chatData=null;this.q('.chat-list').replaceChildren();this.q('.chat-status').textContent='No current messages for this scope';}}

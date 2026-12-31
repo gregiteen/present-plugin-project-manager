@@ -25,7 +25,7 @@ test('Retained message projection strips secrets, paths, private reasoning marku
 });
 test('Manifest explicitly opts only minimized owner reads',()=>{
   const m=JSON.parse(fs.readFileSync(new URL('../plugin.json',import.meta.url)));
-  assert.deepEqual(m.native_home_reads,['home-summary','home-chat']);
+  assert.deepEqual(m.native_home_reads,[]);
   assert.deepEqual(m.cli.subcommands.find(x=>x.name==='home-summary').args,[]);
-  assert.ok(m.native_home_reads.every(n=>m.cli.subcommands.find(x=>x.name===n).effect==='read'));
+  assert.ok(['home-summary','home-chat'].every(n=>{const c=m.cli.subcommands.find(x=>x.name===n);return c.effect==='read'&&c.terminal_only===true&&c.sensitive_output===true;}));
 });

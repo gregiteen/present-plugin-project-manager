@@ -8,9 +8,7 @@ timestamp: "2026-12-27T19:15:00Z"
 intents: [agent coordination, work claims, peer sessions, repository activity board, fleet observation]
 surfaces: [page, right]
 sizes: [regular, wide]
-operations: [home-summary, home-chat]
-data:
-  - home-summary:/repositories
+operations: []
 ---
 
 <section aria-labelledby="project-manager-coord-heading">

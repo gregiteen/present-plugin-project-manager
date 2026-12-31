@@ -24,7 +24,7 @@
   "use_cases": [
     "project-management"
   ],
-  "native_home_reads": ["home-summary", "home-chat"],
+  "native_home_reads": [],
   "cli": {
     "command": "project-manager",
     "handler": "./cli.mjs",
@@ -33,6 +33,8 @@
         "name": "home-summary",
         "description": "Read selected hosted portfolio names, status and task counts only",
         "effect": "read",
+        "terminal_only": true,
+        "sensitive_output": true,
         "output": "json",
         "args": []
       },
@@ -40,6 +42,8 @@
         "name": "home-chat",
         "description": "Read retained redacted workflow messages for one registered name scope only",
         "effect": "read",
+        "terminal_only": true,
+        "sensitive_output": true,
         "output": "json",
         "args": [
           {
@@ -1029,6 +1033,7 @@
         "kind": "panel",
         "tag": "tr-project-manager-home",
         "module": "ui/home.js",
+        "props": {"host":{"type":"object","required":true,"description":"Fixed authenticated local global Project Manager owner bridge"}},
         "description": "Scoped portfolio progress and read-only retained Agent Chat"
       }
     ]
@@ -1041,6 +1046,7 @@
     }
   ],
   "runtime": {
+    "routers": ["./home-native-router.mjs"],
     "modules": {
       "project-provision": "./provision.mjs",
       "attention-provider": "./attention-provider.mjs",
