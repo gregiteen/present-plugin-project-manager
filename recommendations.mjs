@@ -14,15 +14,7 @@ const PRESENT_CORE_REPOS = new Set([
   'tr-plugin-project-manager',
 ]);
 
-const PLATFORM_REVENUE_ORDER = [
-  'gro-crm',
-  'gro-automation',
-  'ssss',
-  'mgr',
-  'festech.live',
-  'hunter-graham-band',
-  'portfolio-site',
-];
+const DEFAULT_CORE_TOOLCHAIN_ORDER = ['ssss'];
 
 export function loadHoldcoPriorities(filePath = process.env.TR_HOLDCO_PRIORITIES_FILE || path.join(os.homedir(), '.present', 'holdco-priorities.json')) {
   try {
@@ -49,7 +41,10 @@ export function repoPriority(repoName, holdcoPriorities = null) {
   if (lower === 'tr-plugin-vibebrain-remote' || lower === 'present-home') return { tier: 1, weight: 115, label: 'Present Home' };
   if (lower === 'total-recall-store' || lower === 'present-store') return { tier: 1, weight: 110, label: 'Present Store' };
   if (lower === 'tr-plugin-project-manager' || lower === 'present-plugin-project-manager') return { tier: 1, weight: 105, label: 'Present Project Manager' };
-  const tier2Idx = PLATFORM_REVENUE_ORDER.indexOf(lower);
+  const configuredOrder = Array.isArray(holdcoPriorities?.revenueOrder)
+    ? holdcoPriorities.revenueOrder.map(s => String(s).toLowerCase())
+    : DEFAULT_CORE_TOOLCHAIN_ORDER;
+  const tier2Idx = configuredOrder.indexOf(lower);
   if (tier2Idx >= 0) return { tier: 1, weight: 102 - tier2Idx * 2, label: 'Revenue & Platform' };
   if (PRESENT_CORE_REPOS.has(lower) || lower.startsWith('tr-plugin-') || lower.startsWith('present-plugin-')) {
     return { tier: 2, weight: 85, label: 'Present Plugin' };
