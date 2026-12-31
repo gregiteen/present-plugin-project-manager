@@ -38,7 +38,22 @@ import { inspectRepoHygiene, reconcileFleetHygiene } from './worktree-hygiene.mj
 import { detectContextBloatFindings, estimateTaskEnvelope, ingestMetaharnessReceipts, initialLearningsState, readRawMetaharnessReceiptsFile } from './cto-learnings.mjs';
 import { acquireComputeSlot, listComputeSlots, releaseComputeSlot } from './compute-scheduler.mjs';
 
-const RETIRED_LIFECYCLE_REPOS = new Set(['ultrachat-ai-powered', 'ultrachat', 'dabber', 'opencode', 'moogie_crm']);
+function isRetiredLifecycleRepo(repo, pmState = null) {
+  if (!repo) return false;
+  if (repo.archived === true || /^(retired|archived|deprecated)$/i.test(String(repo.lifecycle || ""))) return true;
+  const envNames = String(process.env.PRESENT_RETIRED_REPOS || "")
+    .split(",")
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+  const configured = new Set([
+    ...envNames,
+    ...((pmState?.excludedWorkspaces || []).map(s => String(s).toLowerCase())),
+    ...((pmState?.retiredWorkspaces || []).map(s => String(s).toLowerCase())),
+  ]);
+  const base = repo.path ? path.basename(repo.path).toLowerCase() : "";
+  const name = String(repo.name || "").toLowerCase();
+  return (base && configured.has(base)) || (name && configured.has(name));
+}
 
 const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { PluginStateStore }] =
   await Promise.all([hostCore('brain-registry'), hostCore('plugin-state-store')]);
@@ -1897,7 +1912,7 @@ export async function run(argv = []) {
       const envKey = process.env.TR_SESSION_ID || process.env.AGY_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.CLAUDE_SESSION_ID || process.env.TERM_SESSION_ID || '';
       const canMutateInBatch = repo => {
         const base = path.basename(repo.path).toLowerCase();
-        if (RETIRED_LIFECYCLE_REPOS.has(base) || RETIRED_LIFECYCLE_REPOS.has(String(repo.name || '').toLowerCase())) {
+        if (isRetiredLifecycleRepo(repo, store.read(initialState()))) {
           return { ok: false, reason: 'retired-lifecycle' };
         }
         if (isBlockedWorkspace(repo.path, store.read(initialState()))) return { ok: false, reason: 'held' };
@@ -1985,7 +2000,7 @@ export async function run(argv = []) {
             skipped.push({ repo: repo.name, project: project.name, reason: 'held' });
             continue;
           }
-          if (portfolioMode && (RETIRED_LIFECYCLE_REPOS.has(base) || RETIRED_LIFECYCLE_REPOS.has(String(repo.name || '').toLowerCase()))) {
+          if (portfolioMode && isRetiredLifecycleRepo(repo, store.read(initialState()))) {
             skipped.push({ repo: repo.name, project: project.name, reason: 'retired-lifecycle' });
             continue;
           }
