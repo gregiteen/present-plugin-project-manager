@@ -61,7 +61,10 @@ const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { Plugin
 
 const scope = { repo: { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' } };
 const readScope = { ...scope, checkout: { type: 'string' }, here: { type: 'boolean' } };
+const editReviewOptions = { checkout: { type: 'string' }, task: { type: 'string' }, session: { type: 'string' }, claim: { type: 'string' }, paths: { type: 'string' }, json: { type: 'boolean' } };
 const commands = {
+  'edit-review': editReviewOptions,
+  'edit-review-ack': { ...editReviewOptions, digest: { type: 'string' } },
   'home-summary': { json: { type: 'boolean' } },
   'home-chat': { json: { type: 'boolean' }, 'repo-name': { type: 'string' }, 'project-name': { type: 'string' } },
   status: { ...readScope, 'no-telemetry': { type: 'boolean' }, 'include-archive': { type: 'boolean' }, compact: { type: 'boolean' } },
@@ -426,6 +429,14 @@ export async function run(argv = []) {
       normalizedArgs.push(tok);
     }
     const { values, positionals } = parseArgs({ args: normalizedArgs, options: optSchema, allowPositionals: ['session', 'claim', 'msg', 'activity', 'deps', 'runs', 'learnings', 'compute'].includes(subcommand) });
+    if (subcommand === 'edit-review' || subcommand === 'edit-review-ack') {
+      const { reviewEdit, acknowledgeEditReview } = await import('./edit-review.mjs');
+      const input = { checkoutPath: localCheckout(values.checkout ?? process.cwd()), taskId: values.task,
+        sessionId: values.session, claimId: values.claim, paths: values.paths, digest: values.digest };
+      const result = await (subcommand === 'edit-review' ? reviewEdit(input) : acknowledgeEditReview(input));
+      console.log(JSON.stringify(result));
+      return;
+    }
     const bound = subcommand === 'run' ? values['max-tokens'] : undefined;
     if (subcommand === 'run' && bound !== undefined && (!values.objective?.trim() || values.background || !/^[1-9]\d*$/.test(bound)
         || !Number.isSafeInteger(Number(bound)))) {

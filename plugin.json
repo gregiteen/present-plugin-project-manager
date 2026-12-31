@@ -2,7 +2,7 @@
   "$schema": "https://github.com/gregiteen/present/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "The sanctioned front door for project work: resolve the owning project, track direct or orchestrated work in its five Project Manager documents and Action Log, and verify closure.",
   "license": "MIT",
   "auth": {
@@ -257,6 +257,8 @@
           }
         ]
       },
+      {"name": "edit-review","description": "Review scoped active tracker and claim; acknowledgement binds one exact digest.","effect": "read","output": "json","terminal_only": true,"sensitive_output": true,"args": [{"name": "checkout","flag": "--checkout","label": "checkout","type": "string"},{"name": "task","flag": "--task","label": "task","type": "string"},{"name": "session","flag": "--session","label": "session","type": "string"},{"name": "claim","flag": "--claim","label": "claim","type": "string"},{"name": "paths","flag": "--paths","label": "paths","type": "string"}]},
+      {"name": "edit-review-ack","description": "Persist exact current reviewed digest for the scoped session and files.","effect": "write","output": "json","terminal_only": true,"sensitive_output": true,"args": [{"name": "checkout","flag": "--checkout","label": "checkout","type": "string"},{"name": "task","flag": "--task","label": "task","type": "string"},{"name": "session","flag": "--session","label": "session","type": "string"},{"name": "claim","flag": "--claim","label": "claim","type": "string"},{"name": "paths","flag": "--paths","label": "paths","type": "string"},{"name": "digest","flag": "--digest","label": "digest","type": "string"}]},
       {
         "name": "context",
         "description": "Progressive 5-document task context slice (~800-1,200 tok), task dependencies, verification bindings, recent log, and peer claims (Alias: show)",
@@ -1050,7 +1052,8 @@
     "modules": {
       "project-provision": "./provision.mjs",
       "attention-provider": "./attention-provider.mjs",
-      "presence-hook": "./presence-hook.mjs"
+      "presence-hook": "./presence-hook.mjs",
+      "edit-review": "./edit-review.mjs"
     }
   }
 }
