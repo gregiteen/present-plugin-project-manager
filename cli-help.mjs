@@ -8,6 +8,8 @@ export const COMMAND_ALIASES = Object.freeze({
 });
 
 const SUBCOMMAND_HELP = Object.freeze({
+  'home-summary': 'Usage: present project-manager home-summary --json',
+  'home-chat': 'Usage: present project-manager home-chat --repo-name NAME [--project-name NAME] --json',
   context: [
     'Usage: present project-manager context [--task <ID|text>] [--repo <name>|--checkout <path>] [--project <name>] [--max-chars <N>] [--json]',
     'Alias: show',
@@ -233,6 +235,7 @@ const TOP_LEVEL_HELP = [
   '  hygiene        Sweep orphan worktrees, ancestor-merged `meta-harness/*` branches & pin diffs (`--apply`)',
   '  learnings      Ingest & query empirical Metaharness duration/token/context learnings (`status|ingest|recommend`)',
   '  recommendations Present-first, HoldCo-weighted, Present Calendar boundary-aware next steps',
+  '  home-summary / home-chat  Minimized selected-host read-only native Home projections',
   '  status / plan  Portfolio status & ready plan (`--here` for current repo; `--compact --json` cuts tokens by ~95%)',
   '  auto-advance   Toggle background campaign advancement (`--repo <name> [--project <name>] --on|--off`)',
   '  observe        Capture/read local or Mesh fleet observations (`observe|observation|changes|fleet-observe|fleet-observation`)',

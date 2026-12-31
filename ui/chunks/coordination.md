@@ -8,14 +8,12 @@ timestamp: "2026-12-27T19:15:00Z"
 intents: [agent coordination, work claims, peer sessions, repository activity board, fleet observation]
 surfaces: [page, right]
 sizes: [regular, wide]
-operations: [board, session, claim, msg, activity, deps, observe, observation, changes, fleet-observe, fleet-observation]
+operations: [home-summary, home-chat]
 data:
-  - board:/sessions
-  - board:/claims
-  - board:/collisions
+  - home-summary:/repositories
 ---
 
 <section aria-labelledby="project-manager-coord-heading">
   <h2 id="project-manager-coord-heading">Cross-harness coordination &amp; fleet awareness</h2>
-  <p>Track live agent sessions, path claims, collision alerts, inbox messages, dependency notifications, and Mesh observations. Agent Chat in the Project Manager Home shows explicitly posted, repository-scoped workflow messages with a read-only watch and connection status.</p>
+  <p>See selected-host project progress and retained, repository-scoped Agent Chat messages. Use the owner CLI for operational coordination.</p>
 </section>

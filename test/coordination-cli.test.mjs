@@ -222,3 +222,26 @@ test('Agent Chat watches scoped SSSS messages without mutating read or ack state
   assert.equal(unrelated.body.messages.length,0);
   assert.equal((await runPm(['board','--chat','--json'])).code,1);
 });
+
+test('Native Home commands deny path selectors and preserve retained message state',async t=>{
+  const {runPm,repoA}=setupCliFixture(t);
+  const msg=await runPm(['msg','send','--to-repo','repo-upstream','--subject','Home fixture','--body','token=fixture-only /private/path','--json']);
+  assert.equal(msg.code,0,msg.stderr||msg.stdout);
+  const summary=await runPm(['home-summary','--json']);
+  assert.equal(summary.code,0,summary.stderr||summary.stdout);
+  assert.equal(summary.body.source,'selected-host');
+  assert.equal(summary.body.repositories.length,2);
+  assert.equal(summary.body.repositories[0].path,undefined);
+  const chat=await runPm(['home-chat','--repo-name','repo-upstream','--json']);
+  assert.equal(chat.code,0,chat.stderr||chat.stdout);assert.equal(chat.body.messages.length,1);
+  assert.equal(chat.body.messages[0].body,'token=[REDACTED] [local path]');
+  assert.equal(chat.body.messages[0].state,'sent');
+  for(const args of [['home-summary','/private/path'],['home-summary','--checkout','/private/path'],['home-chat','--repo-name','/private/path'],['home-chat','--repo-name','repo-downstream','--project-name','MISSING'],['home-chat','--repo-name','repo-downstream','--local']]){
+    assert.notEqual((await runPm([...args,'--json'])).code,0);
+  }
+  assert.notEqual((await runPm(['home-chat','--repo-name','repo-downstream','--json'],{cwd:repoA})).code,0);
+  const scopedSummary=await runPm(['home-summary','--json'],{cwd:repoA});
+  assert.deepEqual(scopedSummary.body.repositories.map(r=>r.name),['repo-upstream']);
+  const unchanged=await runPm(['msg','list','--repo','repo-upstream','--unread','--json']);
+  assert.equal(unchanged.body.counts.unread,1);
+});

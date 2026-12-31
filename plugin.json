@@ -2,7 +2,7 @@
   "$schema": "https://github.com/gregiteen/present/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "The sanctioned front door for project work: resolve the owning project, track direct or orchestrated work in its five Project Manager documents and Action Log, and verify closure.",
   "license": "MIT",
   "auth": {
@@ -24,10 +24,38 @@
   "use_cases": [
     "project-management"
   ],
+  "native_home_reads": ["home-summary", "home-chat"],
   "cli": {
     "command": "project-manager",
     "handler": "./cli.mjs",
     "subcommands": [
+      {
+        "name": "home-summary",
+        "description": "Read selected hosted portfolio names, status and task counts only",
+        "effect": "read",
+        "output": "json",
+        "args": []
+      },
+      {
+        "name": "home-chat",
+        "description": "Read retained redacted workflow messages for one registered name scope only",
+        "effect": "read",
+        "output": "json",
+        "args": [
+          {
+            "name": "repoName",
+            "flag": "--repo-name",
+            "label": "Registered repository name",
+            "type": "string"
+          },
+          {
+            "name": "projectName",
+            "flag": "--project-name",
+            "label": "Registered project name",
+            "type": "string"
+          }
+        ]
+      },
       {
         "name": "status",
         "description": "Read project status and tracked Metaharness runs across registered repositories",
@@ -1001,7 +1029,7 @@
         "kind": "panel",
         "tag": "tr-project-manager-home",
         "module": "ui/home.js",
-        "description": "Registered project progress and Metaharness run status"
+        "description": "Scoped portfolio progress and read-only retained Agent Chat"
       }
     ]
   },

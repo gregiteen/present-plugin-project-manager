@@ -22,6 +22,7 @@ import { initialMessagesState, sendMessage, listMessages, readMessage, ackMessag
 import { recordActivity, listActivity, readActivityChanges } from './coordination-activity.mjs';
 import { initialDependenciesState, addDependency, removeDependency, listDependencies, notifyDependents } from './coordination-dependencies.mjs';
 import { buildSessionSummary, retrieveSessionExcerpt, buildAgentChat } from './coordination-context.mjs';
+import { exactHomeScope, projectHomeSummary, projectHomeChat } from './home-projection.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createRun, updateRun, listRuns, superviseRuns, needsHumanRuns, intakeSystemRun, notifyTerminalRun, normalizeCallerSession } from './run-supervisor.mjs';
 import { assertPlannedWork } from './plan-guard.mjs';
@@ -61,6 +62,8 @@ const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { Plugin
 const scope = { repo: { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' } };
 const readScope = { ...scope, checkout: { type: 'string' }, here: { type: 'boolean' } };
 const commands = {
+  'home-summary': { json: { type: 'boolean' } },
+  'home-chat': { json: { type: 'boolean' }, 'repo-name': { type: 'string' }, 'project-name': { type: 'string' } },
   status: { ...readScope, 'no-telemetry': { type: 'boolean' }, 'include-archive': { type: 'boolean' }, compact: { type: 'boolean' } },
   'workspace-hold': { name: { type: 'string' }, json: { type: 'boolean' } },
   'workspace-exclude': { name: { type: 'string' }, json: { type: 'boolean' } },
@@ -493,6 +496,28 @@ export async function run(argv = []) {
     };
     if (['auto-advance', 'log', 'doc', 'compact', 'init-vault', 'verify', 'run', 'execute'].includes(subcommand) && selected.repo) assertNotHeld(selected.repo);
 
+    if (subcommand === 'home-summary' || subcommand === 'home-chat') {
+      // Native reads use only the current selected host/workspace; no remote fallback.
+      const active = detectCurrentRegisteredRepo(registry());
+      const currentRepo = active ? active.name || path.basename(active.path) : undefined;
+      const localRepos = discover(currentRepo ? { repo: currentRepo } : {});
+      if (subcommand === 'home-summary') {
+        const report = portfolioReport(localRepos, store.read(initialState()), { identify, execution: metaharnessClient().availability() });
+        console.log(JSON.stringify(projectHomeSummary(report)));
+      } else {
+        const targetRepo = exactHomeScope(localRepos, values['repo-name'], values['project-name'], currentRepo);
+        const [idPart] = JSON.parse(identify(JSON.stringify([targetRepo.path, ''])));
+        const repositoryId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(idPart) ? idPart.toLowerCase() : null;
+        const base = path.join(globalBrainDirFor(), 'config', 'project-manager');
+        const snapshot = buildAgentChat(
+          new PluginStateStore(path.join(base, 'coordination-messages'), 'project-manager'),
+          new PluginStateStore(path.join(base, 'coordination-sessions'), 'project-manager'),
+          { repoName:targetRepo.name, checkoutPath:targetRepo.path, repositoryId, projectName:values['project-name'] },
+          { sync:{mode:'local',ok:true} });
+        console.log(JSON.stringify(projectHomeChat(snapshot)));
+      }
+      return;
+    }
     if (subcommand === 'board' && values.chat && !selected.repo) throw new Error('Agent Chat requires --repo or --here.');
     let chatSync = null;
     const hasLocalRegisteredRepos = () => registry().some(r => r.enabled && typeof r.path === 'string' && fs.existsSync(r.path));
@@ -2453,7 +2478,8 @@ export async function run(argv = []) {
     }
     if (subcommand === 'run' && values.execute && !values.once && !values.background && !result.complete) process.exitCode = 2;
   } catch (error) {
-    if (json) console.log(JSON.stringify({ ok: false, plugin: 'project-manager', error: error.message }));
+    if (subcommand === 'home-summary' || subcommand === 'home-chat') console.log(JSON.stringify({ ok:false, error:'Selected project scope is unavailable.' }));
+    else if (json) console.log(JSON.stringify({ ok: false, plugin: 'project-manager', error: error.message }));
     else console.error(`Project Manager: ${error.message}`);
     process.exitCode = 1;
   }
