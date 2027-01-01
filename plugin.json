@@ -36,7 +36,20 @@
         "terminal_only": true,
         "sensitive_output": true,
         "output": "json",
-        "args": []
+        "args": [],
+        "when_to_use": "Read selected hosted portfolio names, status and task counts only.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager home-summary",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager home-summary --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
+        ]
       },
       {
         "name": "home-chat",
@@ -58,6 +71,19 @@
             "label": "Registered project name",
             "type": "string"
           }
+        ],
+        "when_to_use": "Read retained redacted workflow messages for one registered name scope only.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager home-chat",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager home-chat --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -108,6 +134,20 @@
             "label": "Explicit historical archive review",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Read project status and tracked Metaharness runs across registered repositories.",
+        "returns": {
+          "ok": "boolean",
+          "status": "project-manager readiness and capability state",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager status --json"
+        ],
+        "next_commands": [
+          "present project-manager home-summary --json",
+          "present project-manager home-chat --json"
         ]
       },
       {
@@ -124,6 +164,19 @@
             "label": "Workspace basename",
             "required": true
           }
+        ],
+        "when_to_use": "Persist an operator workspace hold; held repositories cannot enter new work.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager workspace-hold",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager workspace-hold --name <name> --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -146,6 +199,19 @@
             "type": "boolean",
             "label": "Restore a previously excluded workspace back into Project Manager scope"
           }
+        ],
+        "when_to_use": "Exclude a nonsoftware workspace from Project Manager discovery and work without changing its documents or brain registration.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager workspace-exclude",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager workspace-exclude --name <name> --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -185,6 +251,19 @@
             "type": "string",
             "label": "Project name"
           }
+        ],
+        "when_to_use": "Preview or archive exact pre-verification completed project revisions in the portfolio ledger without moving files.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager archive-legacy",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager archive-legacy --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -223,6 +302,19 @@
             "label": "Disable auto-advance",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Toggle automatic advancement for a single project during background campaigns.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager auto-advance",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager auto-advance --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -261,6 +353,19 @@
             "label": "Token-lean active-only projection",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Preview eligible project work and blockers.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager plan",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager plan --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -301,6 +406,19 @@
             "label": "paths",
             "type": "string"
           }
+        ],
+        "when_to_use": "Review scoped active tracker and claim; acknowledgement binds one exact digest.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager edit-review",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager edit-review --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -347,6 +465,19 @@
             "label": "digest",
             "type": "string"
           }
+        ],
+        "when_to_use": "Persist exact current reviewed digest for the scoped session and files.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager edit-review-ack",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager edit-review-ack --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -391,6 +522,19 @@
             "label": "Max excerpt chars per document",
             "type": "string"
           }
+        ],
+        "when_to_use": "Progressive 5-document task context slice (~800-1,200 tok), task dependencies, verification bindings, recent log, and peer claims (Alias: show).",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager context",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager context --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -435,6 +579,19 @@
             "label": "Scan ready tasks across all active repositories",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Dependency-aware unblocked task queue (after:, paths:, verify:), peer-claim check, and --parallel execution waves.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager ready",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager ready --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -509,6 +666,19 @@
             "label": "Preview or apply across all active projects",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Keep live project docs within token budgets by archiving completed sections and old Action Log rows into history/<KIND>.md via CAS (Alias: compact-log).",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager compact",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager compact --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -566,6 +736,19 @@
             "label": "Max blocks to return (default 15)",
             "type": "string"
           }
+        ],
+        "when_to_use": "Query SHA-256 execution receipts and archived specification/tracker blocks in history/<KIND>.md.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager history",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager history --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -611,6 +794,19 @@
             "label": "Human-readable suite title",
             "type": "string"
           }
+        ],
+        "when_to_use": "Atomically migrate an active 5-document suite prefix, filenames, headers, intra-suite links, and history via SSSS VFS.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager rename",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager rename --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -655,6 +851,19 @@
             "label": "Auto-fix structural and budget issues via non-destructive CAS compaction",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Audit project suites for over-budget docs, misplaced post-Action-Log tasks, stray logs, task dependency cycles, and closure gaps (Alias: health).",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager doctor",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager doctor --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -693,6 +902,19 @@
             "label": "Initial Deploy declaration (none or required)",
             "type": "string"
           }
+        ],
+        "when_to_use": "Scaffold a canonical 5-document suite inside <brainDir>/project-docs/in-progress/ so public repos keep internal plans out of public Git.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager init-vault",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager init-vault --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -731,6 +953,19 @@
             "label": "Output JSON",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "One-line project brief: name/state, a line per document with digest, tasks.next and docs folder (read only).",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager summary",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager summary --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -805,6 +1040,19 @@
             "label": "Skip automatic over-budget tracker compaction",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Append a timestamped Action Log entry and optionally tick completed tracker tasks directly without invoking Metaharness.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager log",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager log --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -867,6 +1115,19 @@
             "label": "Output JSON",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Read or update a named '## Section' of one of the five project documents (CAS write through the SSSS VFS).",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager doc",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager doc --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -901,7 +1162,20 @@
             "type": "string"
           }
         ],
-        "timeout_ms": 600000
+        "timeout_ms": 600000,
+        "when_to_use": "Coordinate focused Code Quality gates or verify a named recorded committed Cloudroom receipt for one registered project.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager verify",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager verify --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
+        ]
       },
       {
         "name": "run",
@@ -1002,6 +1276,19 @@
             "label": "Execute locally without Cloud coordination sync hop",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Submit one orchestration brief and track it until deployed and docs-updated.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager run",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager run --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1017,6 +1304,19 @@
             "type": "boolean",
             "label": "Include compact saved snapshot"
           }
+        ],
+        "when_to_use": "Persist a node-local portfolio observation and revision changes without invoking Metaharness.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager observe",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager observe --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1025,19 +1325,58 @@
         "effect": "write",
         "output": "json",
         "timeout_ms": 300000,
-        "terminal_only": true
+        "terminal_only": true,
+        "when_to_use": "Observe registered project changes across enrolled Mesh nodes; retain explicit partial coverage without dispatch.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager fleet-observe",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager fleet-observe --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
+        ]
       },
       {
         "name": "fleet-observation",
         "description": "Read the last durable fleet observation and per-node coverage",
         "effect": "read",
-        "output": "json"
+        "output": "json",
+        "when_to_use": "Read the last durable fleet observation and per-node coverage.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager fleet-observation",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager fleet-observation --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
+        ]
       },
       {
         "name": "observation",
         "description": "Read the latest node-local portfolio observation without scanning or dispatching",
         "effect": "read",
-        "output": "json"
+        "output": "json",
+        "when_to_use": "Read the latest node-local portfolio observation without scanning or dispatching.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager observation",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager observation --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
+        ]
       },
       {
         "name": "changes",
@@ -1057,6 +1396,19 @@
             "type": "string",
             "label": "Last applied sequence"
           }
+        ],
+        "when_to_use": "Read ordered node-local awareness deltas after an epoch and cursor, or request a consistent resync.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager changes",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager changes --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1064,14 +1416,40 @@
         "description": "Refresh existing job receipts and advance any armed campaign on the selected node",
         "effect": "write",
         "output": "json",
-        "terminal_only": true
+        "terminal_only": true,
+        "when_to_use": "Refresh existing job receipts and advance any armed campaign on the selected node.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager reconcile",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager reconcile --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
+        ]
       },
       {
         "name": "stop",
         "description": "Stop scheduling new work for the background run",
         "effect": "write",
         "output": "json",
-        "terminal_only": true
+        "terminal_only": true,
+        "when_to_use": "Stop scheduling new work for the background run.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager stop",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager stop --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
+        ]
       },
       {
         "name": "session",
@@ -1223,6 +1601,19 @@
             "label": "Execute locally without Cloud coordination sync hop",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Manage cross-harness session presence (register, heartbeat, list, end) in SSSS state independently of Metaharness.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager session",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager session --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1339,6 +1730,19 @@
             "label": "Execute locally without Cloud coordination sync hop",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Manage expiring advisory and exclusive-guard work claims (create, renew, release, list, check) with collision detection.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager claim",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager claim --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1521,6 +1925,19 @@
             "label": "Execute locally without Cloud coordination sync hop",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Send, list, read, acknowledge, and resolve persistent typed cross-harness coordination messages.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager msg",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager msg --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1577,6 +1994,19 @@
             "label": "Last applied activity sequence",
             "type": "string"
           }
+        ],
+        "when_to_use": "Read or cursor-replay the append-only SSSS operational coordination activity log (list, changes).",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager activity",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager activity --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1645,6 +2075,19 @@
             "label": "Impact notification details",
             "type": "string"
           }
+        ],
+        "when_to_use": "Manage cross-repository dependency edges and upstream-to-downstream impact notifications (list, add, remove, notify).",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager deps",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager deps --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1689,6 +2132,19 @@
             "label": "Execute locally without Cloud coordination sync hop",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Versioned Repository Activity Board or read-only repository-scoped Agent Chat workflow message watch for Project Manager Home.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager board",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager board --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1823,6 +2279,19 @@
             "label": "Execute locally without Cloud coordination sync hop",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Inspect, supervise, intake system jobs, and deliver exact-once JOB_* completion notifications for Project Manager runs (list, supervise, needs-human, update, intake-system, notify-terminal).",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager runs",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager runs --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1873,6 +2342,19 @@
             "label": "Execute locally without Cloud coordination sync hop",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Generate Present-first, HoldCo-weighted, and Present Calendar boundary-aware next-step recommendations across registered repositories.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager recommendations",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager recommendations --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -1965,6 +2447,19 @@
             "label": "Execute locally without Cloud coordination sync hop",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Queue and supervise a planned recommendation or task end-to-end under Project Manager Automated CTO ownership.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager execute",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager execute --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -2003,6 +2498,19 @@
             "label": "Execute locally without Cloud coordination sync hop",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "O(1) ~200-token Automated CTO readback for Executive Assistants: active/stalled/human-needed runs, calendar boundary state, top recommendation, and repo readiness.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager cto-status",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present project-manager cto-status --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -2054,6 +2562,19 @@
             "label": "Execute locally",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Audit and safely clean orphaned scratch worktrees, ancestor-merged meta-harness/* branches, and propagation-only dependency pin diffs while respecting live peer claims.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager hygiene",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager hygiene --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -2098,6 +2619,19 @@
             "label": "Execute locally without Cloud coordination sync hop",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Closed-loop Metaharness analytics feedback into Project Manager (status, ingest, recommend): empirical task durations, p90 token budgets, preferred routes, and dead-context findings.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager learnings",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager learnings --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       },
       {
@@ -2160,6 +2694,19 @@
             "label": "Execute locally",
             "type": "boolean"
           }
+        ],
+        "when_to_use": "Load-aware AIMD compute slot admission and ledger across jobs, gates, tests, and builds (acquire, release, list, status).",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for project-manager compute",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present project-manager compute --json"
+        ],
+        "next_commands": [
+          "present project-manager status --json"
         ]
       }
     ]
