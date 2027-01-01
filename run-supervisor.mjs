@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { classifyDirtyLines, isPinOnlyPackageJsonDiff } from './worktree-hygiene.mjs';
-import { sendMessage, escalateToOperatorAlerts } from './coordination-messages.mjs';
+import { sendMessage, escalateToOperatorAlerts, forwardToPresentHomeSignal } from './coordination-messages.mjs';
 import { recordActivity } from './coordination-activity.mjs';
 
 export const RUN_STATES = Object.freeze([
@@ -305,6 +305,7 @@ export async function notifyTerminalRun({
   gitCheck = undefined,
   inspectGit = defaultInspectGit,
   escalateFn = escalateToOperatorAlerts,
+  signalFn = forwardToPresentHomeSignal,
   cwd = process.cwd(),
   now = Date.now(),
 } = {}) {
@@ -371,6 +372,10 @@ export async function notifyTerminalRun({
   if ((run.needsHuman || run.status === 'awaiting-human') && typeof escalateFn === 'function' && deliveredMsg) {
     escalation = await escalateFn({ message: deliveredMsg, cwd: run.checkoutPath || cwd });
   }
+  let surfaceSignal = null;
+  if (typeof signalFn === 'function' && deliveredMsg) {
+    surfaceSignal = await signalFn({ message: deliveredMsg, cwd: run.checkoutPath || cwd });
+  }
 
   const ts = isoNow(now);
   mutateRuns(runsStore, current => {
@@ -389,6 +394,7 @@ export async function notifyTerminalRun({
     message: deliveredMsg,
     escalated: Boolean(escalation?.delivered),
     ...(escalation ? { escalation } : {}),
+    ...(surfaceSignal?.attempted ? { surfaceSignal } : {}),
   };
 }
 

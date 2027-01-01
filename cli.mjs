@@ -21,7 +21,7 @@ import { observeFleet, softwareFleetObservation } from './fleet-observation.mjs'
 import { readChangeFeed } from './change-feed.mjs';
 import { initialSessionsState, registerSession, heartbeatSession, endSession, listSessions, summarizeRepoSessions, detectHarnessName, deterministicSessionId, touchSession } from './coordination-sessions.mjs';
 import { initialClaimsState, createClaim, renewClaim, releaseClaim, releaseClaimsForSession, listClaims, checkClaims, summarizeRepoClaims, findActiveCollisions, classifyWorktreeOwnership } from './coordination-claims.mjs';
-import { initialMessagesState, sendMessage, listMessages, readMessage, ackMessage, resolveMessage, steerMetaharnessJob, escalateToOperatorAlerts } from './coordination-messages.mjs';
+import { initialMessagesState, sendMessage, listMessages, readMessage, ackMessage, resolveMessage, steerMetaharnessJob, escalateToOperatorAlerts, forwardToPresentHomeSignal, syncPresentHomeSignalResolution } from './coordination-messages.mjs';
 import { recordActivity, listActivity, readActivityChanges } from './coordination-activity.mjs';
 import { initialDependenciesState, addDependency, removeDependency, listDependencies, notifyDependents } from './coordination-dependencies.mjs';
 import { buildSessionSummary, retrieveSessionExcerpt, buildAgentChat } from './coordination-context.mjs';
@@ -1465,13 +1465,18 @@ export async function run(argv = []) {
           body: values.body,
           expiresAt: values.expires ?? null,
         });
+        const msgCwd = targetRepo.checkoutPath ?? checkout ?? process.cwd();
         let escalation = null;
         if (values.escalate) {
           escalation = await escalateToOperatorAlerts({
             message: out.message,
-            cwd: targetRepo.checkoutPath ?? checkout ?? process.cwd(),
+            cwd: msgCwd,
           });
         }
+        const surfaceSignal = await forwardToPresentHomeSignal({
+          message: out.message,
+          cwd: msgCwd,
+        });
         recordActivity(activityStore, {
           type: 'message.sent',
           repositoryId: out.message.repositoryId,
@@ -1480,10 +1485,19 @@ export async function run(argv = []) {
           sessionId: out.message.from.sessionId,
           actor,
           summary: `[${out.message.type}] ${out.message.subject}`,
-          meta: { messageId: out.message.messageId, to: out.message.to, ...(escalation ? { escalation } : {}) },
+          meta: {
+            messageId: out.message.messageId,
+            to: out.message.to,
+            ...(escalation ? { escalation } : {}),
+            ...(surfaceSignal?.attempted ? { surfaceSignal } : {}),
+          },
         });
-        const payload = escalation ? { ...out, escalation } : out;
-        console.log(json ? JSON.stringify(payload) : `Sent ${out.message.type} message ${out.message.messageId} to ${out.message.to.kind}:${out.message.to.target}${escalation ? ` · alert ${escalation.delivered ? 'escalated' : `failed (${escalation.error})`}` : ''}.`);
+        const payload = {
+          ...out,
+          ...(escalation ? { escalation } : {}),
+          ...(surfaceSignal?.attempted ? { surfaceSignal } : {}),
+        };
+        console.log(json ? JSON.stringify(payload) : `Sent ${out.message.type} message ${out.message.messageId} to ${out.message.to.kind}:${out.message.to.target}${escalation ? ` · alert ${escalation.delivered ? 'escalated' : `failed (${escalation.error})`}` : ''}${surfaceSignal?.delivered ? ` · surface signal (${surfaceSignal.kind})` : ''}.`);
         return;
       }
       if (action === 'read') {
@@ -1493,6 +1507,12 @@ export async function run(argv = []) {
       }
       if (action === 'ack') {
         const out = ackMessage(messagesStore, messageId, { actor, note: values.note });
+        await syncPresentHomeSignalResolution({
+          messageId: out.message.messageId,
+          action: 'ack',
+          note: values.note,
+          cwd: out.message.checkoutPath ?? checkout ?? process.cwd(),
+        });
         recordActivity(activityStore, {
           type: 'message.acknowledged',
           repositoryId: out.message.repositoryId,
@@ -1508,6 +1528,12 @@ export async function run(argv = []) {
       }
       if (action === 'resolve') {
         const out = resolveMessage(messagesStore, messageId, { actor, note: values.note });
+        await syncPresentHomeSignalResolution({
+          messageId: out.message.messageId,
+          action: 'resolve',
+          note: values.note,
+          cwd: out.message.checkoutPath ?? checkout ?? process.cwd(),
+        });
         recordActivity(activityStore, {
           type: 'message.resolved',
           repositoryId: out.message.repositoryId,

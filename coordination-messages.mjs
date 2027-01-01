@@ -293,6 +293,112 @@ export async function escalateToOperatorAlerts({
   }
 }
 
+export function classifyPresentHomeSignal(message) {
+  if (!message || typeof message !== 'object') return null;
+  const rawType = String(message.type || '').trim().toUpperCase();
+  const toOperator = message.to?.kind === 'operator';
+  const high = message.urgency === 'high';
+
+  if (['JOB_NEEDS_HUMAN', 'JOB_FAILED', 'JOB_STALLED'].includes(rawType)) {
+    return { kind: 'consult', urgency: 'critical', persistency: 'persistent' };
+  }
+  if (rawType === 'JOB_COMPLETED') {
+    return { kind: 'milestone', urgency: 'normal', persistency: 'standard' };
+  }
+  if (rawType === 'BREAKING_CHANGE') {
+    return { kind: 'breaking', urgency: 'high', persistency: 'sustained' };
+  }
+  if (rawType === 'RELEASED') {
+    return { kind: 'release', urgency: high ? 'high' : 'normal', persistency: 'standard' };
+  }
+  if (toOperator) {
+    if (['QUESTION', 'BLOCKED', 'CONFLICT'].includes(rawType)) {
+      return { kind: 'consult', urgency: 'critical', persistency: 'persistent' };
+    }
+    if (['READY', 'HANDOFF', 'REVIEW'].includes(rawType)) {
+      return { kind: 'milestone', urgency: high ? 'high' : 'normal', persistency: 'standard' };
+    }
+    return { kind: 'note', urgency: high ? 'normal' : 'ephemeral', persistency: 'fleeting' };
+  }
+  if (rawType === 'READY' && high) {
+    return { kind: 'milestone', urgency: 'high', persistency: 'standard' };
+  }
+  // Keep routine peer-to-peer coordination chatter off Present Home's primary stage.
+  return null;
+}
+
+async function defaultPresentHomeSignalRunner(args, cwd) {
+  if (process.env.NODE_TEST_CONTEXT && process.env.PM_ALLOW_TEST_HOME_SIGNAL !== '1') {
+    return { skipped: true, reason: 'node-test-context' };
+  }
+  const [{ getPlugin }, { runPluginCommand }, { pluginExecutionEnabled }] = await Promise.all([
+    hostCore('plugin-loader'),
+    hostCore('plugin-runner'),
+    hostCore('plugin-state'),
+  ]);
+  const plugin = getPlugin('present-home', cwd) || getPlugin('vibebrain-remote', cwd);
+  if (!plugin?.valid) return { skipped: true, reason: 'plugin-unavailable' };
+  if (!pluginExecutionEnabled(plugin, { projectRoot: cwd })) {
+    return { skipped: true, reason: 'plugin-disabled' };
+  }
+  const reply = await runPluginCommand(plugin, { subcommand: 'signal', args: [...args, '--json'], cwd, projectRoot: cwd });
+  if (!reply.ok) throw new Error(reply.stderr || reply.output || 'Present Home signal dispatch failed.');
+  return { ok: true, output: reply.stdout ?? reply.output ?? '' };
+}
+
+export async function forwardToPresentHomeSignal({
+  message,
+  cwd = process.cwd(),
+  runner = defaultPresentHomeSignalRunner,
+} = {}) {
+  const spec = classifyPresentHomeSignal(message);
+  if (!spec) return { attempted: false, delivered: false, reason: 'not-surface-eligible' };
+  const signalId = `pm-${message.messageId}`;
+  const args = [
+    '--id', signalId,
+    '--kind', spec.kind,
+    '--urgency', spec.urgency,
+    '--persistency', spec.persistency,
+    '--title', String(message.subject || '').slice(0, 160),
+    '--actor', String(message.from?.actor || message.from?.harness || 'agent').slice(0, 64),
+  ];
+  if (message.from?.harness) args.push('--harness', String(message.from.harness).slice(0, 40));
+  if (message.body) args.push('--body', String(message.body).slice(0, 1600));
+  const repo = message.repoName || (message.to?.kind === 'repo' ? message.to.target : '');
+  const project = message.projectName || (message.to?.kind === 'project' ? message.to.target : '');
+  if (repo) args.push('--repo', String(repo).slice(0, 80));
+  if (project) args.push('--project', String(project).slice(0, 80));
+  try {
+    const receipt = await runner(args, cwd);
+    if (receipt?.skipped) return { attempted: false, delivered: false, reason: receipt.reason || 'skipped' };
+    return { attempted: true, delivered: true, signalId, kind: spec.kind, receipt };
+  } catch (error) {
+    return { attempted: true, delivered: false, signalId, kind: spec.kind, error: String(error?.message ?? error).slice(0, 300) };
+  }
+}
+
+export async function syncPresentHomeSignalResolution({
+  messageId,
+  action = 'resolve',
+  note = null,
+  cwd = process.cwd(),
+  runner = defaultPresentHomeSignalRunner,
+} = {}) {
+  const cleanId = String(messageId || '').trim();
+  if (!cleanId) return { attempted: false, delivered: false, reason: 'missing-id' };
+  const signalId = cleanId.startsWith('pm-') ? cleanId : `pm-${cleanId}`;
+  const flag = action === 'ack' ? '--ack' : '--resolve';
+  const args = [flag, signalId];
+  if (note) args.push('--decision', String(note).trim().slice(0, 80));
+  try {
+    const receipt = await runner(args, cwd);
+    if (receipt?.skipped) return { attempted: false, delivered: false, reason: receipt.reason || 'skipped' };
+    return { attempted: true, delivered: true, signalId, receipt };
+  } catch (error) {
+    return { attempted: true, delivered: false, signalId, error: String(error?.message ?? error).slice(0, 300) };
+  }
+}
+
 async function defaultMetaharnessRunner(subcommand, args, cwd) {
   const [{ getPlugin }, { runPluginCommand }, { pluginExecutionEnabled }] = await Promise.all([
     hostCore('plugin-loader'),

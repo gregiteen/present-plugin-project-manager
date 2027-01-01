@@ -10,8 +10,12 @@ import {
   summarizeRepoMessages,
   steerMetaharnessJob,
   escalateToOperatorAlerts,
+  classifyPresentHomeSignal,
+  forwardToPresentHomeSignal,
+  syncPresentHomeSignalResolution,
   pruneMessagesState,
 } from '../coordination-messages.mjs';
+import { createRun, notifyTerminalRun } from '../run-supervisor.mjs';
 import { initialActivityState, listActivity } from '../coordination-activity.mjs';
 
 function memoryStore(seed = initialMessagesState()) {
@@ -194,4 +198,109 @@ test('Phase 6: message expiresAt filtering, worktree targeting, escalation hook,
   const state = store.read();
   assert.equal(pruneMessagesState(state, t0 + 8 * 24 * 60 * 60 * 1000), 1);
   assert.equal(Object.keys(state.messages).length, 0);
+});
+
+test('PM-HOME-SIGNAL-01: forwards eligible operator/release/breaking/run signals to present-home, skips peer chatter, and syncs ack/resolve dissolution', async () => {
+  // 1. Classification boundaries
+  assert.deepEqual(
+    classifyPresentHomeSignal({ type: 'QUESTION', urgency: 'high', to: { kind: 'operator', target: 'operator' } }),
+    { kind: 'consult', urgency: 'critical', persistency: 'persistent' },
+  );
+  assert.deepEqual(
+    classifyPresentHomeSignal({ type: 'BREAKING_CHANGE', urgency: 'high', to: { kind: 'repo', target: 'present' } }),
+    { kind: 'breaking', urgency: 'high', persistency: 'sustained' },
+  );
+  assert.deepEqual(
+    classifyPresentHomeSignal({ type: 'RELEASED', urgency: 'normal', to: { kind: 'project', target: 'MESH' } }),
+    { kind: 'release', urgency: 'normal', persistency: 'standard' },
+  );
+  assert.deepEqual(
+    classifyPresentHomeSignal({ type: 'READY', urgency: 'high', to: { kind: 'repo', target: 'present-home' } }),
+    { kind: 'milestone', urgency: 'high', persistency: 'standard' },
+  );
+  assert.deepEqual(
+    classifyPresentHomeSignal({ type: 'FYI', urgency: 'normal', to: { kind: 'operator', target: 'operator' } }),
+    { kind: 'note', urgency: 'ephemeral', persistency: 'fleeting' },
+  );
+  // Routine peer-to-peer coordination chatter must NEVER be pushed onto Present Home
+  assert.equal(classifyPresentHomeSignal({ type: 'INTENT', urgency: 'high', to: { kind: 'repo', target: 'present' } }), null);
+  assert.equal(classifyPresentHomeSignal({ type: 'FYI', urgency: 'normal', to: { kind: 'session', target: 'sess-2' } }), null);
+  assert.equal(classifyPresentHomeSignal({ type: 'HANDOFF', urgency: 'high', to: { kind: 'repo', target: 'present' } }), null);
+
+  // 2. Forward & ack/resolve dissolution args
+  const calls = [];
+  const runner = async args => { calls.push(args); return { ok: true }; };
+  const store = memoryStore();
+  const consult = sendMessage(store, {
+    messageId: 'consult-42',
+    type: 'BLOCKED',
+    urgency: 'high',
+    from: { actor: 'codex', harness: 'codex' },
+    to: { kind: 'operator', target: 'operator' },
+    repoName: 'ssss',
+    subject: 'Approve strictProfile cutover',
+    body: 'All F01-F05 boundary checks passed.',
+  });
+
+  const fwd = await forwardToPresentHomeSignal({ message: consult.message, runner });
+  assert.equal(fwd.attempted, true);
+  assert.equal(fwd.delivered, true);
+  assert.equal(fwd.signalId, 'pm-consult-42');
+  assert.equal(fwd.kind, 'consult');
+  assert.ok(calls[0].includes('--id') && calls[0].includes('pm-consult-42'));
+  assert.ok(calls[0].includes('--kind') && calls[0].includes('consult'));
+  assert.ok(calls[0].includes('--persistency') && calls[0].includes('persistent'));
+
+  const peer = sendMessage(store, {
+    messageId: 'peer-99',
+    type: 'INTENT',
+    urgency: 'high',
+    from: { actor: 'claude', harness: 'claude' },
+    to: { kind: 'repo', target: 'present' },
+    subject: 'Claiming non-overlapping docs slice',
+  });
+  const skipped = await forwardToPresentHomeSignal({ message: peer.message, runner });
+  assert.equal(skipped.attempted, false);
+  assert.equal(calls.length, 1);
+
+  const ackSync = await syncPresentHomeSignalResolution({
+    messageId: 'consult-42',
+    action: 'ack',
+    note: 'Approved for Cloud window',
+    runner,
+  });
+  assert.equal(ackSync.delivered, true);
+  assert.deepEqual(calls[1], ['--ack', 'pm-consult-42', '--decision', 'Approved for Cloud window']);
+
+  const resSync = await syncPresentHomeSignalResolution({
+    messageId: 'pm-consult-42',
+    action: 'resolve',
+    runner,
+  });
+  assert.equal(resSync.delivered, true);
+  assert.deepEqual(calls[2], ['--resolve', 'pm-consult-42']);
+
+  // 3. Supervised run notifyTerminalRun forwards JOB_COMPLETED (milestone) and JOB_NEEDS_HUMAN (consult)
+  const runsStore = memoryStore({ version: 1, runs: [] });
+  const runSignals = [];
+  const { run } = createRun(runsStore, {
+    repo: 'present-home',
+    project: 'PRESENT_HOME',
+    objective: 'Verify v76 surface signals',
+    requireCleanTree: false,
+  });
+  const term = await notifyTerminalRun({
+    runsStore,
+    messagesStore: store,
+    runId: run.runId,
+    status: 'completed',
+    summary: '3/3 gates passed',
+    signalFn: async ({ message }) => forwardToPresentHomeSignal({
+      message,
+      runner: async args => { runSignals.push(args); return { ok: true }; },
+    }),
+  });
+  assert.equal(term.surfaceSignal?.delivered, true);
+  assert.equal(term.surfaceSignal?.kind, 'milestone');
+  assert.ok(runSignals[0].includes('milestone'));
 });

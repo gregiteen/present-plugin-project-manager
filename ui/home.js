@@ -109,7 +109,7 @@ class ProjectManagerHome extends HTMLElement {
     const data=this.chatData;if(!data)return;const state=this.q('.chat-state').value,sid=this.q('.chat-session').value,search=this.q('.chat-search').value.toLowerCase();
     const rows=data.messages.filter(m=>(!state||m.state===state)&&(!sid||m.from?.sessionId===sid||m.to?.target===sid)&&(!search||[m.subject,m.body,m.from?.actor].some(s=>String(s||'').toLowerCase().includes(search))));
     this.q('.chat-status').textContent='Selected host · '+updated(data.generatedAt)+' · '+data.messages.length+'/'+data.total+' messages';
-    this.q('.chat-list').replaceChildren(...rows.map(m=>{const a=el('article',undefined,'panel message');a.append(el('div',m.subject||'Workflow message','chat-title'),el('div',[m.from?.actor||m.from?.harness||'Unknown sender',m.to?.target?'→ '+m.to.target:'',m.state,updated(m.createdAt)].filter(Boolean).join(' · '),'muted'),el('p',m.body||'(No message body)'));return a;}));
+    this.q('.chat-list').replaceChildren(...rows.map(m=>{const a=el('article',undefined,'panel message');a.append(el('div',m.subject||'Workflow message','chat-title'),el('div',[m.type,m.from?.actor||m.from?.harness||'Unknown sender',m.to?.target?'→ '+m.to.target:'',m.state,updated(m.createdAt)].filter(Boolean).join(' · '),'muted'),el('p',m.body||'(No message body)'));return a;}));
     if(!rows.length)this.q('.chat-list').append(el('p',data.messages.length?'No matching messages':'No retained workflow messages','empty'));
   }
 }

@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {projectHomeSummary,projectHomeChat} from '../home-projection.mjs';
 const hostRoot=process.env.PRESENT_HOME_TEST_ROOT;
 if(!hostRoot)throw Error('Set PRESENT_HOME_TEST_ROOT to the canonical Home test checkout.');
 const {validateOperation}=await import(pathToFileURL(path.join(hostRoot,'scoped-bridge.mjs')));
@@ -15,8 +16,8 @@ for(const op of ['status','board','auto-advance','msg','execute','compact','home
 assert.throws(()=>validateOperation(plugin,'home-summary',['/private/fixture']));
 assert.throws(()=>validateOperation(plugin,'home-chat',['--checkout','/private/fixture']));
 assert.throws(()=>validateOperation(plugin,'home-chat',['--repo-name','demo','--project-name','A']));
-const report={ok:true,schemaVersion:1,source:'selected-host',generatedAt:'2026-12-31T00:00:00Z',complete:true,repositories:[{name:'demo',available:true,projects:[{name:'ALPHA',status:'ready',lane:'in-progress',tasks:{done:3,total:4}}]}]};
-const chat={ok:true,schemaVersion:1,source:'selected-host',generatedAt:report.generatedAt,scope:{repoName:'demo',projectName:''},messages:[{subject:'Fixture message',body:'Literal <img> text',createdAt:report.generatedAt,state:'sent',from:{actor:'agent'},to:{kind:'repo',target:'demo'}}],sessions:[],total:1};
+const report=projectHomeSummary({generatedAt:'2026-12-31T00:00:00Z',repositories:[{name:'demo',projects:[{name:'ALPHA',status:'ready',lane:'in-progress',tasks:{done:3,total:4}}]}]});
+const chat=projectHomeChat({generatedAt:report.generatedAt,scope:{repoName:'demo',projectName:''},counts:{total:1},sessionCounts:{live:0},messages:[{messageId:'m-1',threadId:'m-1',type:'RELEASED',urgency:'normal',subject:'Fixture message',body:'Literal <img> text',projectName:'',createdAt:report.generatedAt,state:'sent',from:{actor:'agent',sessionId:'s-1',harness:'codex',node:'node-1'},to:{kind:'repo',target:'demo'}}],sessions:[]});
 const scope={node:{id:'node-1',name:'Selected host',online:true,local:true},workspace:{id:'global',name:'Global'},account:'operator'};
 const key=JSON.stringify(['node-1','operator','global',null]);const calls=[];
 const server=createServer(async(req,res)=>{
