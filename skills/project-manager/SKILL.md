@@ -1,7 +1,7 @@
 ---
 name: project-manager
 description: "Own all project documentation, lean living specifications, task-graph execution, Automated CTO supervision, cross-harness coordination, and verified closure across registered repositories."
-version: 0.5.4
+version: 0.5.5
 repo_scoped: false
 ---
 
@@ -10,8 +10,8 @@ repo_scoped: false
 **The Project Manager plugin owns all project documentation, and everything is documented — without plan bloat.**
 Every active project has one canonical five-document suite at `docs/projects/<state>/<PROJECT>/`: **AUDIT**, **PRD**, **ARCHITECTURE**, **DEVELOPMENT_PLAN**, and **PROJECT_TRACKER** (with `## Action Log` strictly last). No agent and no other plugin keeps a rival copy (`project-manager-owns-docs-and-document-everything`).
 
-**Living specs vs. append-only history (`PM-SLIM-01`):**
-The five live documents hold **current truth** within strict byte/token budgets (`PROJECT_TRACKER` <= 32 KB / ~8k tok; other four docs <= 24 KB / ~6k tok each). Completed phases, superseded audit sections, and older Action Log rows archive losslessly via SSSS VFS CAS into `<project>/history/<KIND>.md` as SHA-256 deduplicated blocks, leaving compact stub lines and `<!-- pm:archived-done N -->` progress markers in the live docs.
+**Living specs vs. append-only history (`PM-SLIM-01` & `PM-SLIM-02`):**
+The five live documents hold **current truth** within strict fail-closed byte/token budgets (`PROJECT_TRACKER` <= 32 KB / ~8k tok; other four docs <= 24 KB / ~6k tok each). Every `log` writes its full execution receipt directly to `<project>/history/PROJECT_TRACKER.md` via SSSS VFS CAS, immediately archives completed `- [x]` tasks (including completed items inside mixed sections) and finished `DEVELOPMENT_PLAN` phases, and keeps a bounded 5-row concise live `## Action Log`. Every `doc --section` update archives the displaced section revision to `history/<KIND>.md`, rejects dated diary headings on living specs, and refuses over-budget document growth fail-closed. Query archived receipts and sections via `present project-manager history`, and migrate suite prefixes atomically via `present project-manager rename --to <PREFIX> [--title "..."]`.
 
 ---
 

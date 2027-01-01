@@ -4,7 +4,7 @@ import path from 'node:path';
 import { isClaimActive, normalizeRelPath, pathsOverlap } from './coordination-claims.mjs';
 import { ARCHIVED_HEADING, parseSections } from './doc-compaction.mjs';
 
-const ACTION_LOG_RE = /^(?:\d+\.\s+)?Action Log\s*#*$/i;
+const ACTION_LOG_RE = /^(?:\d+\.\s+)?Action Log(?:\s+continued)?\s*#*$/i;
 const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
 const HEADING_RE = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
 const CHECKBOX_RE = /^\s*(?:[-+*]|\d+[.)])\s+\[([ xX/])\]\s+(.+?)\s*$/;

@@ -81,7 +81,7 @@ function trackerEvidence(markdown) {
     if (section) {
       heading = section[2];
       if (section[1].length <= 2) {
-        actionLog = /^(?:\d+\.\s+)?Action Log\s*#*$/i.test(heading.trim());
+        actionLog = /^(?:\d+\.\s+)?Action Log(?:\s+continued)?\s*#*$/i.test(heading.trim());
       }
     }
     if (actionLog) {

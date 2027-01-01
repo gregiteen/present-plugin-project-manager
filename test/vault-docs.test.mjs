@@ -184,13 +184,13 @@ test('end-to-end vault-backed docs lifecycle: init-vault, status, context, ready
   assert.equal(logRes.code, 0, `logRes: ${logRes.stderr || logRes.stdout}`);
   assert.equal(logRes.body.ticked.length, 2);
 
-  // 6. Compact completed Phase 1 into <brainDir>/project-docs/.../history/PROJECT_TRACKER.md
-  const comp = await runPm(['compact', '--apply', '--json']);
-  assert.equal(comp.code, 0, `comp: ${comp.stderr || comp.stdout}`);
-  assert.equal(comp.body.changed, true);
+  // 6. log --tick already archived completed Phase 1 into <brainDir>/project-docs/.../history/PROJECT_TRACKER.md; compact --apply is idempotent
   const historyTracker = path.join(repoBrain, 'project-docs/in-progress/PUBLIC_OSS_LIB/history/PROJECT_TRACKER.md');
   assert.equal(fs.existsSync(historyTracker), true);
   assert.match(fs.readFileSync(historyTracker, 'utf8'), /PUBLIC_OSS_LIB-01/);
+  const comp = await runPm(['compact', '--apply', '--json']);
+  assert.equal(comp.code, 0, `comp: ${comp.stderr || comp.stdout}`);
+  assert.equal(comp.body.changed, false);
 
   // 7. Doctor reports 0 errors and Git checkout still has no docs/ directory
   const docHealth = await runPm(['doctor', '--json']);

@@ -8,7 +8,7 @@ timestamp: "2026-12-27T19:15:00Z"
 intents: [task context, ready tasks, compact project docs, project doctor, log project action]
 surfaces: [page, right]
 sizes: [regular, wide]
-operations: [context, ready, summary, doc, log, compact, doctor, init-vault]
+operations: [context, ready, summary, doc, log, compact, doctor, init-vault, history, rename, edit-review, edit-review-ack]
 data:
   - context:/targetTask
   - ready:/ready

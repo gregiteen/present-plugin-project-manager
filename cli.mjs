@@ -12,7 +12,10 @@ import { metaharnessClient } from './metaharness.mjs';
 import { attachPortfolioTelemetry } from './telemetry.mjs';
 import { verifyProject } from './verify.mjs';
 import { eligibleLegacy, planLegacyArchive } from './legacy-archive.mjs';
-import { mutateTracker, mutateDoc } from './tracker-mutation.mjs';
+import { buildRecommendations } from './recommendations.mjs';
+import { ACTION_LOG_RE, appendLogEntry, buildLogReceiptBlock, buildReplacedSectionBlock, compactProject, compactTracker, DEFAULT_KEEP, DOC_BUDGETS, DOC_KINDS, formatLogEntry, insertBeforeActionLog, isDatedDiaryHeading, readHistoryBlocks } from './doc-compaction.mjs';
+import { renameProjectSuite } from './suite-rename.mjs';
+import { appendHistory, mutateTracker, mutateDoc } from './tracker-mutation.mjs';
 import { observePortfolio, softwareObservation } from './observation.mjs';
 import { observeFleet, softwareFleetObservation } from './fleet-observation.mjs';
 import { readChangeFeed } from './change-feed.mjs';
@@ -26,8 +29,6 @@ import { readHomeProjection } from './home-reader.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createRun, updateRun, listRuns, superviseRuns, needsHumanRuns, intakeSystemRun, notifyTerminalRun, normalizeCallerSession } from './run-supervisor.mjs';
 import { assertPlannedWork } from './plan-guard.mjs';
-import { buildRecommendations } from './recommendations.mjs';
-import { appendLogEntry, compactProject, DEFAULT_KEEP, DOC_BUDGETS, DOC_KINDS, formatLogEntry, insertBeforeActionLog } from './doc-compaction.mjs';
 import { analyzeTaskGraph, parseTaskMetadata, runTaskVerification } from './task-graph.mjs';
 import { buildTaskContext, formatTaskContextHuman, listDocSections, readDocSection } from './context-slice.mjs';
 import { auditPortfolioHealth, auditProjectHealth } from './doctor.mjs';
@@ -69,7 +70,7 @@ const commands = {
   'home-chat': { json: { type: 'boolean' }, 'repo-name': { type: 'string' }, 'project-name': { type: 'string' } },
   status: { ...readScope, 'no-telemetry': { type: 'boolean' }, 'include-archive': { type: 'boolean' }, compact: { type: 'boolean' } },
   'workspace-hold': { name: { type: 'string' }, json: { type: 'boolean' } },
-  'workspace-exclude': { name: { type: 'string' }, json: { type: 'boolean' } },
+  'workspace-exclude': { name: { type: 'string' }, include: { type: 'boolean' }, json: { type: 'boolean' } },
   plan: { ...readScope, compact: { type: 'boolean' } },
   'archive-legacy': { ...scope, before: { type: 'string' }, apply: { type: 'boolean' }, 'retire-unverified': { type: 'boolean' } },
   'auto-advance': { ...readScope, on: { type: 'boolean' }, off: { type: 'boolean' } },
@@ -93,11 +94,25 @@ const commands = {
     keep: { type: 'string' },
     kind: { type: 'string' },
     section: { type: 'string' },
+    'all-kinds': { type: 'boolean' },
+    'clean-diary': { type: 'boolean' },
     'budget-kb': { type: 'string' },
     all: { type: 'boolean' },
   },
   doctor: { ...readScope, all: { type: 'boolean' }, fix: { type: 'boolean' } },
   'init-vault': { ...readScope, deploy: { type: 'string' } },
+  history: {
+    ...readScope,
+    kind: { type: 'string' },
+    task: { type: 'string' },
+    search: { type: 'string' },
+    limit: { type: 'string' },
+  },
+  rename: {
+    ...readScope,
+    to: { type: 'string' },
+    title: { type: 'string' },
+  },
   doc: {
     ...readScope,
     kind: { type: 'string' },
@@ -105,6 +120,7 @@ const commands = {
     body: { type: 'string' },
     sections: { type: 'boolean' },
     read: { type: 'boolean' },
+    'allow-dated-heading': { type: 'boolean' },
   },
   verify: { ...readScope, node: { type: 'string' }, 'release-receipt': { type: 'string' } },
   run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' },
@@ -454,7 +470,7 @@ export async function run(argv = []) {
       return;
     }
     if (subcommand === 'workspace-exclude') {
-      const result = excludeWorkspace(store, values.name);
+      const result = excludeWorkspace(store, values.name, undefined, { remove: Boolean(values.include) });
       if (result.busy) throw new Error('Project Manager is reconciling now; scope unchanged.');
       console.log(JSON.stringify({ ok: true, excludedWorkspaces: result.state.excludedWorkspaces }));
       return;
@@ -1919,7 +1935,7 @@ export async function run(argv = []) {
           })()
         : DEFAULT_KEEP;
       const kindsMap = { AUDIT: 'AUDIT', PRD: 'PRD', ARCHITECTURE: 'ARCHITECTURE', DEVELOPMENT_PLAN: 'DEVELOPMENT_PLAN', 'DEV-PLAN': 'DEVELOPMENT_PLAN', PROJECT_TRACKER: 'PROJECT_TRACKER', TRACKER: 'PROJECT_TRACKER' };
-      let kinds = ['PROJECT_TRACKER', 'DEVELOPMENT_PLAN'];
+      let kinds = values['all-kinds'] || values['clean-diary'] ? [...DOC_KINDS] : ['PROJECT_TRACKER', 'DEVELOPMENT_PLAN'];
       if (values.kind) {
         const normalizedKind = kindsMap[String(values.kind).toUpperCase()];
         if (!normalizedKind) throw new Error('compact --kind requires AUDIT|PRD|ARCHITECTURE|DEVELOPMENT_PLAN|PROJECT_TRACKER');
@@ -1975,6 +1991,7 @@ export async function run(argv = []) {
           kinds,
           keep,
           sections,
+          cleanDatedDiary: Boolean(values['clean-diary']),
           apply,
         });
         if (apply && docs.some(d => d.changed) && !values.all) {
@@ -2050,7 +2067,7 @@ export async function run(argv = []) {
               continue;
             }
           }
-          const res = await compactProject({ repoRoot: repo.path, storageRoot: project.storageRoot ?? repo.path, project, apply: true });
+          const res = await compactProject({ repoRoot: repo.path, storageRoot: project.storageRoot ?? repo.path, project, kinds: [...DOC_KINDS], apply: true });
           if (res.some(d => d.changed)) {
             fixed.push({ repo: repo.name, project: project.name, savedTokens: res.reduce((s, d) => s + d.savedTokens, 0) });
           }
@@ -2114,6 +2131,73 @@ export async function run(argv = []) {
       console.log(json ? JSON.stringify(initialized) : `Initialized vault-backed 5-document suite ${repo.name}/${initialized.project} at ${initialized.folder}`);
       return;
     }
+    if (subcommand === 'history') {
+      scopeToCwdIfUnset();
+      const kindsMap = { AUDIT: 'AUDIT', PRD: 'PRD', ARCHITECTURE: 'ARCHITECTURE', DEVELOPMENT_PLAN: 'DEVELOPMENT_PLAN', 'DEV-PLAN': 'DEVELOPMENT_PLAN', PROJECT_TRACKER: 'PROJECT_TRACKER', TRACKER: 'PROJECT_TRACKER' };
+      const requestedKinds = values.kind
+        ? (() => {
+            const k = kindsMap[String(values.kind).toUpperCase()];
+            if (!k) throw new Error('history --kind requires AUDIT|PRD|ARCHITECTURE|DEVELOPMENT_PLAN|PROJECT_TRACKER');
+            return [k];
+          })()
+        : [...DOC_KINDS];
+      const found = discover(selected);
+      const candidates = found.flatMap(r => (r.projects || []).filter(p => p.lane === 'in-progress').map(p => ({ repo: r, project: p })));
+      if (!candidates.length) throw new Error('No active in-progress project matched the selected scope.');
+      if (candidates.length > 1) throw new Error(formatMultipleProjectsError(candidates));
+      const { repo, project } = candidates[0];
+      const limit = values.limit !== undefined ? Number(values.limit) : 15;
+      const blocks = [];
+      for (const kind of requestedKinds) {
+        const histFile = path.join(project.folder, 'history', `${kind}.md`);
+        if (!fs.existsSync(histFile)) continue;
+        const rows = readHistoryBlocks(fs.readFileSync(histFile, 'utf8'), {
+          search: values.search || '',
+          task: values.task || '',
+          limit,
+        });
+        for (const row of rows) blocks.push({ kind, ...row });
+      }
+      blocks.sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt)));
+      const sliced = blocks.slice(0, Number.isFinite(limit) && limit > 0 ? limit : 15);
+      const payload = { ok: true, repo: repo.name, project: project.name, count: sliced.length, blocks: sliced };
+      if (json) console.log(JSON.stringify(payload));
+      else if (!sliced.length) console.log(`${repo.name}/${project.name}: no matching history blocks found.`);
+      else {
+        console.log(`${repo.name}/${project.name} · ${sliced.length} history block(s):`);
+        for (const b of sliced) {
+          console.log(`\n[${b.kind} · ${b.archivedAt} · sha=${b.sha}] ### ${b.title}\n${b.body}`);
+        }
+      }
+      return;
+    }
+    if (subcommand === 'rename') {
+      scopeToCwdIfUnset();
+      const toPrefix = String(values.to || '').trim();
+      if (!toPrefix) throw new Error('rename requires --to <NEW_PROJECT_PREFIX> [--title "<Human Title>"].');
+      const found = discover(selected);
+      const candidates = found.flatMap(r => (r.projects || []).filter(p => p.lane === 'in-progress').map(p => ({ repo: r, project: p })));
+      if (!candidates.length) throw new Error('No active in-progress project matched the selected scope.');
+      if (candidates.length > 1) throw new Error(formatMultipleProjectsError(candidates));
+      const { repo, project } = candidates[0];
+      assertNotHeld(repo.path);
+      const renamed = await renameProjectSuite({
+        repoRoot: repo.path,
+        storageRoot: project.storageRoot ?? repo.path,
+        project,
+        toPrefix,
+        title: values.title || null,
+      });
+      await touchPresence({
+        projectRoot: repo.path,
+        repoName: repo.name,
+        projectName: renamed.project,
+        objective: `Renamed suite ${renamed.oldProject} -> ${renamed.project}`,
+      });
+      const out = { repo: repo.name, ...renamed };
+      console.log(json ? JSON.stringify(out) : `Renamed ${repo.name}/${renamed.oldProject} -> ${renamed.project} (${renamed.title}) at ${renamed.folder}`);
+      return;
+    }
     if (subcommand === 'doc') {
       // The sanctioned plan-document read/write: inspect sections, read a single section,
       // or replace a named '## Section' via SSSS VFS CAS.
@@ -2155,7 +2239,11 @@ export async function run(argv = []) {
       }
       if (!section) throw new Error('doc requires --sections, --section "<name>" --read, or --section "<name>" --body "<text>" (--append is not allowed; read the document and update a named section)');
       assertNotHeld(repo.path);
-      const out = await mutateDoc(project.storageRoot ?? repo.path, file, current => {
+      const storageRoot = project.storageRoot ?? repo.path;
+      const nowIso = new Date().toISOString();
+      let historyToAppend = [];
+      const out = await mutateDoc(storageRoot, file, current => {
+        historyToAppend = [];
         let next = current;
         const escaped = section.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
         const marker = new RegExp('^##\\s+' + escaped + '[ \\t]*$', 'm');
@@ -2165,19 +2253,45 @@ export async function run(argv = []) {
           const rest = current.slice(start + m[0].length);
           const nextHeading = /\n## /.exec(rest);
           const end = nextHeading ? start + m[0].length + nextHeading.index + 1 : current.length;
+          const previousSlice = current.slice(start, end).trim();
           next = current.slice(0, start) + '## ' + section + '\n\n' + body + '\n\n' + current.slice(end).replace(/^\n+/, '');
+          if (next !== current && previousSlice) {
+            historyToAppend.push(buildReplacedSectionBlock(resolvedKind, section, previousSlice, nowIso));
+          }
         } else {
+          if (resolvedKind !== 'PROJECT_TRACKER' && !values['allow-dated-heading'] && isDatedDiaryHeading(section)) {
+            throw new Error(
+              `Refusing to append dated diary heading "## ${section}" to ${resolvedKind}. Living specifications hold current truth — update a canonical undated section in place with --section "<heading>".`,
+            );
+          }
           next = resolvedKind === 'PROJECT_TRACKER'
             ? insertBeforeActionLog(current, `## ${section}\n\n${body}`)
             : current.trimEnd() + '\n\n## ' + section + '\n\n' + body + '\n';
         }
-        const nextBytes = Buffer.byteLength(next, 'utf8');
+        const currentBytes = Buffer.byteLength(current, 'utf8');
+        let nextBytes = Buffer.byteLength(next, 'utf8');
         const budget = DOC_BUDGETS[resolvedKind] ?? 24 * 1024;
+        if (resolvedKind === 'PROJECT_TRACKER' && nextBytes > budget) {
+          const slimmed = compactTracker(next, { keep: DEFAULT_KEEP, now: nowIso });
+          if (slimmed.changed) {
+            next = slimmed.next;
+            nextBytes = Buffer.byteLength(next, 'utf8');
+            historyToAppend.push(...slimmed.blocks);
+          }
+        }
+        if (nextBytes > budget && nextBytes >= currentBytes) {
+          throw new Error(
+            `${resolvedKind} exceeds ${(budget / 1024).toFixed(0)} KB budget (${(nextBytes / 1024).toFixed(1)} KB). Replace existing section text concisely or archive superseded sections via 'present project-manager compact --all-kinds --apply'.`,
+          );
+        }
         return { next, result: { file, changed: next !== current, bytes: nextBytes, overBudget: nextBytes > budget } };
       });
+      if (out.changed && historyToAppend.length) {
+        await appendHistory(storageRoot, project.folder, resolvedKind, historyToAppend);
+      }
       await touchPresence({ projectRoot: repo.path, repoName: repo.name, projectName: project.name, objective: `Updated ${resolvedKind}` });
       const summaryOut = { ok: true, repo: repo.name, project: project.name, kind: resolvedKind, file, changed: out.changed, bytes: out.bytes, overBudget: out.overBudget };
-      console.log(json ? JSON.stringify(summaryOut) : `Updated ${resolvedKind} for ${repo.name}/${project.name} (${out.changed ? 'written' : 'unchanged'}, ${(out.bytes / 1024).toFixed(1)} KB)${out.overBudget ? ' · WARNING: over budget (run project-manager compact --apply)' : ''}: ${file}`);
+      console.log(json ? JSON.stringify(summaryOut) : `Updated ${resolvedKind} for ${repo.name}/${project.name} (${out.changed ? 'written' : 'unchanged'}, ${(out.bytes / 1024).toFixed(1)} KB): ${file}`);
       return;
     }
     if (subcommand === 'log') {
@@ -2239,7 +2353,8 @@ export async function run(argv = []) {
       }
 
       const timestamp = new Date().toISOString();
-      const mutation = await mutateTracker(project.storageRoot ?? repo.path, target, current => {
+      const storageRoot = project.storageRoot ?? repo.path;
+      const mutation = await mutateTracker(storageRoot, target, current => {
         const ticked = [];
         if (tickTargets.length) {
           let inActionLog = false;
@@ -2256,7 +2371,7 @@ export async function run(argv = []) {
             if (fence) continue;
             const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+)$/);
             if (heading && heading[1].length <= 2) {
-              inActionLog = /^(?:\d+\.\s+)?Action Log\s*#*$/i.test(heading[2].trim());
+              inActionLog = ACTION_LOG_RE.test(heading[2].trim());
             }
             if (inActionLog) continue;
             const match = line.match(/^(\s*(?:[-+*]|\d+[.)])\s+\[)[ /](\]\s+)(.+)$/);
@@ -2275,18 +2390,36 @@ export async function run(argv = []) {
         return { next, result: { ticked, bytes: Buffer.byteLength(next, 'utf8') } };
       });
 
+      const receiptBlock = buildLogReceiptBlock({
+        timestamp,
+        actor,
+        action,
+        outcome,
+        verification,
+        ticked: mutation.ticked,
+        verifyReceipt,
+      });
+      await appendHistory(storageRoot, project.folder, 'PROJECT_TRACKER', [receiptBlock]);
+
       let compacted = null;
-      if (!values['no-compact'] && mutation.bytes > DOC_BUDGETS.PROJECT_TRACKER) {
+      if (!values['no-compact']) {
         const refreshed = discover({ repo: repo.path, project: project.name })[0]?.projects?.[0] ?? project;
         const compRes = await compactProject({
           repoRoot: repo.path,
           storageRoot: refreshed.storageRoot ?? repo.path,
           project: refreshed,
-          kinds: ['PROJECT_TRACKER'],
+          kinds: ['PROJECT_TRACKER', 'DEVELOPMENT_PLAN'],
           keep: DEFAULT_KEEP,
           apply: true,
+          now: timestamp,
         });
-        if (compRes[0]?.changed) compacted = compRes[0];
+        const changedDocs = compRes.filter(r => r.changed);
+        if (changedDocs.length) {
+          compacted = {
+            savedTokens: changedDocs.reduce((sum, r) => sum + r.savedTokens, 0),
+            afterBytes: compRes.find(r => r.kind === 'PROJECT_TRACKER')?.afterBytes ?? mutation.bytes,
+          };
+        }
       }
 
       await touchPresence({

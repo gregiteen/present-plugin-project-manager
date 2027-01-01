@@ -44,7 +44,7 @@ export function extractPlannedTasks(project) {
       const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+)$/);
       if (heading) {
         if (heading[1].length <= 2) {
-          inActionLog = /^(?:\d+\.\s+)?Action Log\s*#*$/i.test(heading[2].trim());
+          inActionLog = /^(?:\d+\.\s+)?Action Log(?:\s+continued)?\s*#*$/i.test(heading[2].trim());
         }
         continue;
       }

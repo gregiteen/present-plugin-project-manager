@@ -2,7 +2,7 @@
   "$schema": "https://github.com/gregiteen/present/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "The sanctioned front door for project work: resolve the owning project, track direct or orchestrated work in its five Project Manager documents and Action Log, and verify closure.",
   "license": "MIT",
   "auth": {
@@ -139,6 +139,12 @@
             "type": "string",
             "label": "Workspace basename",
             "required": true
+          },
+          {
+            "name": "include",
+            "flag": "--include",
+            "type": "boolean",
+            "label": "Restore a previously excluded workspace back into Project Manager scope"
           }
         ]
       },
@@ -257,20 +263,134 @@
           }
         ]
       },
-      {"name": "edit-review","description": "Review scoped active tracker and claim; acknowledgement binds one exact digest.","effect": "read","output": "json","terminal_only": true,"sensitive_output": true,"args": [{"name": "checkout","flag": "--checkout","label": "checkout","type": "string"},{"name": "task","flag": "--task","label": "task","type": "string"},{"name": "session","flag": "--session","label": "session","type": "string"},{"name": "claim","flag": "--claim","label": "claim","type": "string"},{"name": "paths","flag": "--paths","label": "paths","type": "string"}]},
-      {"name": "edit-review-ack","description": "Persist exact current reviewed digest for the scoped session and files.","effect": "write","output": "json","terminal_only": true,"sensitive_output": true,"args": [{"name": "checkout","flag": "--checkout","label": "checkout","type": "string"},{"name": "task","flag": "--task","label": "task","type": "string"},{"name": "session","flag": "--session","label": "session","type": "string"},{"name": "claim","flag": "--claim","label": "claim","type": "string"},{"name": "paths","flag": "--paths","label": "paths","type": "string"},{"name": "digest","flag": "--digest","label": "digest","type": "string"}]},
+      {
+        "name": "edit-review",
+        "description": "Review scoped active tracker and claim; acknowledgement binds one exact digest.",
+        "effect": "read",
+        "output": "json",
+        "terminal_only": true,
+        "sensitive_output": true,
+        "args": [
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "checkout",
+            "type": "string"
+          },
+          {
+            "name": "task",
+            "flag": "--task",
+            "label": "task",
+            "type": "string"
+          },
+          {
+            "name": "session",
+            "flag": "--session",
+            "label": "session",
+            "type": "string"
+          },
+          {
+            "name": "claim",
+            "flag": "--claim",
+            "label": "claim",
+            "type": "string"
+          },
+          {
+            "name": "paths",
+            "flag": "--paths",
+            "label": "paths",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "name": "edit-review-ack",
+        "description": "Persist exact current reviewed digest for the scoped session and files.",
+        "effect": "write",
+        "output": "json",
+        "terminal_only": true,
+        "sensitive_output": true,
+        "args": [
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "checkout",
+            "type": "string"
+          },
+          {
+            "name": "task",
+            "flag": "--task",
+            "label": "task",
+            "type": "string"
+          },
+          {
+            "name": "session",
+            "flag": "--session",
+            "label": "session",
+            "type": "string"
+          },
+          {
+            "name": "claim",
+            "flag": "--claim",
+            "label": "claim",
+            "type": "string"
+          },
+          {
+            "name": "paths",
+            "flag": "--paths",
+            "label": "paths",
+            "type": "string"
+          },
+          {
+            "name": "digest",
+            "flag": "--digest",
+            "label": "digest",
+            "type": "string"
+          }
+        ]
+      },
       {
         "name": "context",
         "description": "Progressive 5-document task context slice (~800-1,200 tok), task dependencies, verification bindings, recent log, and peer claims (Alias: show)",
         "effect": "read",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "task", "flag": "--task", "label": "Task ID or search substring (defaults to first ready task)", "type": "string" },
-          { "name": "maxChars", "flag": "--max-chars", "label": "Max excerpt chars per document", "type": "string" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "task",
+            "flag": "--task",
+            "label": "Task ID or search substring (defaults to first ready task)",
+            "type": "string"
+          },
+          {
+            "name": "maxChars",
+            "flag": "--max-chars",
+            "label": "Max excerpt chars per document",
+            "type": "string"
+          }
         ]
       },
       {
@@ -279,12 +399,42 @@
         "effect": "read",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "parallel", "flag": "--parallel", "label": "Partition ready tasks into concurrent disjoint-path waves", "type": "boolean" },
-          { "name": "all", "flag": "--all", "label": "Scan ready tasks across all active repositories", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "parallel",
+            "flag": "--parallel",
+            "label": "Partition ready tasks into concurrent disjoint-path waves",
+            "type": "boolean"
+          },
+          {
+            "name": "all",
+            "flag": "--all",
+            "label": "Scan ready tasks across all active repositories",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -293,15 +443,174 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "apply", "flag": "--apply", "label": "Write compacted docs and history (omit for preview)", "type": "boolean" },
-          { "name": "keep", "flag": "--keep", "label": "Recent Action Log entries to retain (default 20)", "type": "string" },
-          { "name": "kind", "flag": "--kind", "label": "Specific document kind to compact", "type": "string" },
-          { "name": "section", "flag": "--section", "label": "Specific ## Section heading to archive", "type": "string" },
-          { "name": "all", "flag": "--all", "label": "Preview or apply across all active projects", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "apply",
+            "flag": "--apply",
+            "label": "Write compacted docs and history (omit for preview)",
+            "type": "boolean"
+          },
+          {
+            "name": "keep",
+            "flag": "--keep",
+            "label": "Recent Action Log entries to retain (default 5)",
+            "type": "string"
+          },
+          {
+            "name": "kind",
+            "flag": "--kind",
+            "label": "Specific document kind to compact",
+            "type": "string"
+          },
+          {
+            "name": "section",
+            "flag": "--section",
+            "label": "Specific ## Section heading to archive",
+            "type": "string"
+          },
+          {
+            "name": "allKinds",
+            "flag": "--all-kinds",
+            "label": "Compact all five canonical documents within budget",
+            "type": "boolean"
+          },
+          {
+            "name": "cleanDiary",
+            "flag": "--clean-diary",
+            "label": "Archive superseded dated diary headings from living specs",
+            "type": "boolean"
+          },
+          {
+            "name": "all",
+            "flag": "--all",
+            "label": "Preview or apply across all active projects",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "name": "history",
+        "description": "Query SHA-256 execution receipts and archived specification/tracker blocks in history/<KIND>.md",
+        "effect": "read",
+        "output": "json",
+        "terminal_only": true,
+        "args": [
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "kind",
+            "flag": "--kind",
+            "label": "Document kind filter",
+            "type": "string"
+          },
+          {
+            "name": "task",
+            "flag": "--task",
+            "label": "Task ID filter",
+            "type": "string"
+          },
+          {
+            "name": "search",
+            "flag": "--search",
+            "label": "Substring search filter",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "flag": "--limit",
+            "label": "Max blocks to return (default 15)",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "name": "rename",
+        "description": "Atomically migrate an active 5-document suite prefix, filenames, headers, intra-suite links, and history via SSSS VFS",
+        "effect": "write",
+        "output": "json",
+        "terminal_only": true,
+        "args": [
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Current project prefix",
+            "type": "string"
+          },
+          {
+            "name": "to",
+            "flag": "--to",
+            "label": "Target canonical project prefix",
+            "type": "string"
+          },
+          {
+            "name": "title",
+            "flag": "--title",
+            "label": "Human-readable suite title",
+            "type": "string"
+          }
         ]
       },
       {
@@ -310,12 +619,42 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "all", "flag": "--all", "label": "Audit all active projects across the portfolio", "type": "boolean" },
-          { "name": "fix", "flag": "--fix", "label": "Auto-fix structural and budget issues via non-destructive CAS compaction", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "all",
+            "flag": "--all",
+            "label": "Audit all active projects across the portfolio",
+            "type": "boolean"
+          },
+          {
+            "name": "fix",
+            "flag": "--fix",
+            "label": "Auto-fix structural and budget issues via non-destructive CAS compaction",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -324,11 +663,36 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "project", "flag": "--project", "label": "Project prefix", "type": "string" },
-          { "name": "deploy", "flag": "--deploy", "label": "Initial Deploy declaration (none or required)", "type": "string" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project prefix",
+            "type": "string"
+          },
+          {
+            "name": "deploy",
+            "flag": "--deploy",
+            "label": "Initial Deploy declaration (none or required)",
+            "type": "string"
+          }
         ]
       },
       {
@@ -715,30 +1079,150 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "id", "flag": "--id", "label": "Session ID", "type": "string" },
-          { "name": "harness", "flag": "--harness", "label": "Harness identifier (agy, codex, claude, cursor, terminal, meta-harness)", "type": "string" },
-          { "name": "node", "flag": "--node", "label": "Node hostname", "type": "string" },
-          { "name": "branch", "flag": "--branch", "label": "Git branch", "type": "string" },
-          { "name": "worktree", "flag": "--worktree", "label": "Git worktree path", "type": "string" },
-          { "name": "objective", "flag": "--objective", "label": "Short session objective", "type": "string" },
-          { "name": "scope", "flag": "--scope", "label": "Comma-separated declared paths or modules", "type": "string" },
-          { "name": "task", "flag": "--task", "label": "Tracker task ID", "type": "string" },
-          { "name": "status", "flag": "--status", "label": "Session status (active, idle, blocked, handing-off, ended)", "type": "string" },
-          { "name": "ttl", "flag": "--ttl", "label": "Freshness TTL in seconds", "type": "string" },
-          { "name": "blockers", "flag": "--blockers", "label": "Comma-separated blockers", "type": "string" },
-          { "name": "commits", "flag": "--commits", "label": "Comma-separated recent commit SHAs", "type": "string" },
-          { "name": "receipts", "flag": "--receipts", "label": "Comma-separated verification receipts", "type": "string" },
-          { "name": "reason", "flag": "--reason", "label": "Optional end reason", "type": "string" },
-          { "name": "turn", "flag": "--turn", "label": "Turn index for L3 excerpt", "type": "string" },
-          { "name": "source", "flag": "--source", "label": "Source file path for opt-in L3 redacted excerpt", "type": "string" },
-          { "name": "text", "flag": "--text", "label": "Inline text for opt-in L3 redacted excerpt", "type": "string" },
-          { "name": "actor", "flag": "--actor", "label": "Actor name for excerpt audit", "type": "string" },
-          { "name": "keepClaims", "flag": "--keep-claims", "label": "Keep active claims instead of auto-releasing on session end", "type": "boolean" },
-          { "name": "all", "flag": "--all", "label": "Include expired and ended sessions in list", "type": "boolean" },
-          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "flag": "--id",
+            "label": "Session ID",
+            "type": "string"
+          },
+          {
+            "name": "harness",
+            "flag": "--harness",
+            "label": "Harness identifier (agy, codex, claude, cursor, terminal, meta-harness)",
+            "type": "string"
+          },
+          {
+            "name": "node",
+            "flag": "--node",
+            "label": "Node hostname",
+            "type": "string"
+          },
+          {
+            "name": "branch",
+            "flag": "--branch",
+            "label": "Git branch",
+            "type": "string"
+          },
+          {
+            "name": "worktree",
+            "flag": "--worktree",
+            "label": "Git worktree path",
+            "type": "string"
+          },
+          {
+            "name": "objective",
+            "flag": "--objective",
+            "label": "Short session objective",
+            "type": "string"
+          },
+          {
+            "name": "scope",
+            "flag": "--scope",
+            "label": "Comma-separated declared paths or modules",
+            "type": "string"
+          },
+          {
+            "name": "task",
+            "flag": "--task",
+            "label": "Tracker task ID",
+            "type": "string"
+          },
+          {
+            "name": "status",
+            "flag": "--status",
+            "label": "Session status (active, idle, blocked, handing-off, ended)",
+            "type": "string"
+          },
+          {
+            "name": "ttl",
+            "flag": "--ttl",
+            "label": "Freshness TTL in seconds",
+            "type": "string"
+          },
+          {
+            "name": "blockers",
+            "flag": "--blockers",
+            "label": "Comma-separated blockers",
+            "type": "string"
+          },
+          {
+            "name": "commits",
+            "flag": "--commits",
+            "label": "Comma-separated recent commit SHAs",
+            "type": "string"
+          },
+          {
+            "name": "receipts",
+            "flag": "--receipts",
+            "label": "Comma-separated verification receipts",
+            "type": "string"
+          },
+          {
+            "name": "reason",
+            "flag": "--reason",
+            "label": "Optional end reason",
+            "type": "string"
+          },
+          {
+            "name": "turn",
+            "flag": "--turn",
+            "label": "Turn index for L3 excerpt",
+            "type": "string"
+          },
+          {
+            "name": "source",
+            "flag": "--source",
+            "label": "Source file path for opt-in L3 redacted excerpt",
+            "type": "string"
+          },
+          {
+            "name": "text",
+            "flag": "--text",
+            "label": "Inline text for opt-in L3 redacted excerpt",
+            "type": "string"
+          },
+          {
+            "name": "actor",
+            "flag": "--actor",
+            "label": "Actor name for excerpt audit",
+            "type": "string"
+          },
+          {
+            "name": "keepClaims",
+            "flag": "--keep-claims",
+            "label": "Keep active claims instead of auto-releasing on session end",
+            "type": "boolean"
+          },
+          {
+            "name": "all",
+            "flag": "--all",
+            "label": "Include expired and ended sessions in list",
+            "type": "boolean"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally without Cloud coordination sync hop",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -747,24 +1231,114 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "id", "flag": "--id", "label": "Claim ID", "type": "string" },
-          { "name": "session", "flag": "--session", "label": "Owning session ID", "type": "string" },
-          { "name": "harness", "flag": "--harness", "label": "Harness identifier", "type": "string" },
-          { "name": "node", "flag": "--node", "label": "Node hostname", "type": "string" },
-          { "name": "branch", "flag": "--branch", "label": "Git branch", "type": "string" },
-          { "name": "worktree", "flag": "--worktree", "label": "Git worktree path", "type": "string" },
-          { "name": "scopeKind", "flag": "--scope-kind", "label": "Claim scope kind (repo, branch, paths, task, release, migration)", "type": "string" },
-          { "name": "paths", "flag": "--paths", "label": "Comma-separated relative paths or globs", "type": "string" },
-          { "name": "task", "flag": "--task", "label": "Tracker task ID", "type": "string" },
-          { "name": "mode", "flag": "--mode", "label": "Claim mode (advisory or exclusive-guard)", "type": "string" },
-          { "name": "objective", "flag": "--objective", "label": "Short claim objective", "type": "string" },
-          { "name": "ttl", "flag": "--ttl", "label": "Expiry TTL in seconds", "type": "string" },
-          { "name": "confirm", "flag": "--confirm", "label": "Explicit confirmation to override an exclusive-guard collision", "type": "boolean" },
-          { "name": "all", "flag": "--all", "label": "Include expired and released claims in list", "type": "boolean" },
-          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "flag": "--id",
+            "label": "Claim ID",
+            "type": "string"
+          },
+          {
+            "name": "session",
+            "flag": "--session",
+            "label": "Owning session ID",
+            "type": "string"
+          },
+          {
+            "name": "harness",
+            "flag": "--harness",
+            "label": "Harness identifier",
+            "type": "string"
+          },
+          {
+            "name": "node",
+            "flag": "--node",
+            "label": "Node hostname",
+            "type": "string"
+          },
+          {
+            "name": "branch",
+            "flag": "--branch",
+            "label": "Git branch",
+            "type": "string"
+          },
+          {
+            "name": "worktree",
+            "flag": "--worktree",
+            "label": "Git worktree path",
+            "type": "string"
+          },
+          {
+            "name": "scopeKind",
+            "flag": "--scope-kind",
+            "label": "Claim scope kind (repo, branch, paths, task, release, migration)",
+            "type": "string"
+          },
+          {
+            "name": "paths",
+            "flag": "--paths",
+            "label": "Comma-separated relative paths or globs",
+            "type": "string"
+          },
+          {
+            "name": "task",
+            "flag": "--task",
+            "label": "Tracker task ID",
+            "type": "string"
+          },
+          {
+            "name": "mode",
+            "flag": "--mode",
+            "label": "Claim mode (advisory or exclusive-guard)",
+            "type": "string"
+          },
+          {
+            "name": "objective",
+            "flag": "--objective",
+            "label": "Short claim objective",
+            "type": "string"
+          },
+          {
+            "name": "ttl",
+            "flag": "--ttl",
+            "label": "Expiry TTL in seconds",
+            "type": "string"
+          },
+          {
+            "name": "confirm",
+            "flag": "--confirm",
+            "label": "Explicit confirmation to override an exclusive-guard collision",
+            "type": "boolean"
+          },
+          {
+            "name": "all",
+            "flag": "--all",
+            "label": "Include expired and released claims in list",
+            "type": "boolean"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally without Cloud coordination sync hop",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -773,35 +1347,180 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "id", "flag": "--id", "label": "Message ID", "type": "string" },
-          { "name": "toSession", "flag": "--to-session", "label": "Target session ID", "type": "string" },
-          { "name": "toRepo", "flag": "--to-repo", "label": "Target repository", "type": "string" },
-          { "name": "toProject", "flag": "--to-project", "label": "Target project", "type": "string" },
-          { "name": "toWorktree", "flag": "--to-worktree", "label": "Target worktree path", "type": "string" },
-          { "name": "toJob", "flag": "--to-job", "label": "Target MetaHarness job ID", "type": "string" },
-          { "name": "toOperator", "flag": "--to-operator", "label": "Address operator", "type": "boolean" },
-          { "name": "fromSession", "flag": "--from-session", "label": "Sender session ID", "type": "string" },
-          { "name": "harness", "flag": "--harness", "label": "Sender harness", "type": "string" },
-          { "name": "node", "flag": "--node", "label": "Sender node", "type": "string" },
-          { "name": "actor", "flag": "--actor", "label": "Actor name", "type": "string" },
-          { "name": "type", "flag": "--type", "label": "Message type (FYI, QUESTION, BLOCKED, INTENT, CONFLICT, HANDOFF, READY, REVIEW, BREAKING_CHANGE, RELEASED)", "type": "string" },
-          { "name": "urgency", "flag": "--urgency", "label": "Urgency (normal or high)", "type": "string" },
-          { "name": "thread", "flag": "--thread", "label": "Thread ID", "type": "string" },
-          { "name": "subject", "flag": "--subject", "label": "Message subject (<=160 chars)", "type": "string" },
-          { "name": "body", "flag": "--body", "label": "Message body (<=4 KiB)", "type": "string" },
-          { "name": "text", "flag": "--text", "label": "Steering message text for MetaHarness jobs", "type": "string" },
-          { "name": "mode", "flag": "--mode", "label": "MetaHarness steer mode (reply, goal, interrupt)", "type": "string" },
-          { "name": "steer", "flag": "--steer", "label": "MetaHarness steer mode alias (reply, goal, interrupt)", "type": "string" },
-          { "name": "localDelivery", "flag": "--local-delivery", "label": "Deliver MetaHarness steering on this node", "type": "boolean" },
-          { "name": "note", "flag": "--note", "label": "Optional acknowledgement or resolution note", "type": "string" },
-          { "name": "unread", "flag": "--unread", "label": "Filter to unread messages only", "type": "boolean" },
-          { "name": "unresolved", "flag": "--unresolved", "label": "Filter to unresolved messages only", "type": "boolean" },
-          { "name": "escalate", "flag": "--escalate", "label": "Send Tier-1 escalation via operator-alerts when sending a message", "type": "boolean" },
-          { "name": "expires", "flag": "--expires", "label": "Optional ISO expiration timestamp for the message", "type": "string" },
-          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "flag": "--id",
+            "label": "Message ID",
+            "type": "string"
+          },
+          {
+            "name": "toSession",
+            "flag": "--to-session",
+            "label": "Target session ID",
+            "type": "string"
+          },
+          {
+            "name": "toRepo",
+            "flag": "--to-repo",
+            "label": "Target repository",
+            "type": "string"
+          },
+          {
+            "name": "toProject",
+            "flag": "--to-project",
+            "label": "Target project",
+            "type": "string"
+          },
+          {
+            "name": "toWorktree",
+            "flag": "--to-worktree",
+            "label": "Target worktree path",
+            "type": "string"
+          },
+          {
+            "name": "toJob",
+            "flag": "--to-job",
+            "label": "Target MetaHarness job ID",
+            "type": "string"
+          },
+          {
+            "name": "toOperator",
+            "flag": "--to-operator",
+            "label": "Address operator",
+            "type": "boolean"
+          },
+          {
+            "name": "fromSession",
+            "flag": "--from-session",
+            "label": "Sender session ID",
+            "type": "string"
+          },
+          {
+            "name": "harness",
+            "flag": "--harness",
+            "label": "Sender harness",
+            "type": "string"
+          },
+          {
+            "name": "node",
+            "flag": "--node",
+            "label": "Sender node",
+            "type": "string"
+          },
+          {
+            "name": "actor",
+            "flag": "--actor",
+            "label": "Actor name",
+            "type": "string"
+          },
+          {
+            "name": "type",
+            "flag": "--type",
+            "label": "Message type (FYI, QUESTION, BLOCKED, INTENT, CONFLICT, HANDOFF, READY, REVIEW, BREAKING_CHANGE, RELEASED)",
+            "type": "string"
+          },
+          {
+            "name": "urgency",
+            "flag": "--urgency",
+            "label": "Urgency (normal or high)",
+            "type": "string"
+          },
+          {
+            "name": "thread",
+            "flag": "--thread",
+            "label": "Thread ID",
+            "type": "string"
+          },
+          {
+            "name": "subject",
+            "flag": "--subject",
+            "label": "Message subject (<=160 chars)",
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "flag": "--body",
+            "label": "Message body (<=4 KiB)",
+            "type": "string"
+          },
+          {
+            "name": "text",
+            "flag": "--text",
+            "label": "Steering message text for MetaHarness jobs",
+            "type": "string"
+          },
+          {
+            "name": "mode",
+            "flag": "--mode",
+            "label": "MetaHarness steer mode (reply, goal, interrupt)",
+            "type": "string"
+          },
+          {
+            "name": "steer",
+            "flag": "--steer",
+            "label": "MetaHarness steer mode alias (reply, goal, interrupt)",
+            "type": "string"
+          },
+          {
+            "name": "localDelivery",
+            "flag": "--local-delivery",
+            "label": "Deliver MetaHarness steering on this node",
+            "type": "boolean"
+          },
+          {
+            "name": "note",
+            "flag": "--note",
+            "label": "Optional acknowledgement or resolution note",
+            "type": "string"
+          },
+          {
+            "name": "unread",
+            "flag": "--unread",
+            "label": "Filter to unread messages only",
+            "type": "boolean"
+          },
+          {
+            "name": "unresolved",
+            "flag": "--unresolved",
+            "label": "Filter to unresolved messages only",
+            "type": "boolean"
+          },
+          {
+            "name": "escalate",
+            "flag": "--escalate",
+            "label": "Send Tier-1 escalation via operator-alerts when sending a message",
+            "type": "boolean"
+          },
+          {
+            "name": "expires",
+            "flag": "--expires",
+            "label": "Optional ISO expiration timestamp for the message",
+            "type": "string"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally without Cloud coordination sync hop",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -810,14 +1529,54 @@
         "effect": "read",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "session", "flag": "--session", "label": "Filter by session ID", "type": "string" },
-          { "name": "type", "flag": "--type", "label": "Filter by event type", "type": "string" },
-          { "name": "since", "flag": "--since", "label": "Filter events since ISO timestamp", "type": "string" },
-          { "name": "limit", "flag": "--limit", "label": "Maximum events to return", "type": "string" },
-          { "name": "epoch", "flag": "--epoch", "label": "Saved activity epoch", "type": "string" },
-          { "name": "after", "flag": "--after", "label": "Last applied activity sequence", "type": "string" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "session",
+            "flag": "--session",
+            "label": "Filter by session ID",
+            "type": "string"
+          },
+          {
+            "name": "type",
+            "flag": "--type",
+            "label": "Filter by event type",
+            "type": "string"
+          },
+          {
+            "name": "since",
+            "flag": "--since",
+            "label": "Filter events since ISO timestamp",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "flag": "--limit",
+            "label": "Maximum events to return",
+            "type": "string"
+          },
+          {
+            "name": "epoch",
+            "flag": "--epoch",
+            "label": "Saved activity epoch",
+            "type": "string"
+          },
+          {
+            "name": "after",
+            "flag": "--after",
+            "label": "Last applied activity sequence",
+            "type": "string"
+          }
         ]
       },
       {
@@ -826,16 +1585,66 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "id", "flag": "--id", "label": "Dependency edge ID", "type": "string" },
-          { "name": "upstream", "flag": "--upstream", "label": "Upstream repository name", "type": "string" },
-          { "name": "downstream", "flag": "--downstream", "label": "Downstream repository name", "type": "string" },
-          { "name": "relation", "flag": "--relation", "label": "Edge relation (plugin-host, package, schema, service, docs)", "type": "string" },
-          { "name": "contracts", "flag": "--contracts", "label": "Comma-separated contract identifiers", "type": "string" },
-          { "name": "notifyOn", "flag": "--notify-on", "label": "Comma-separated event types (BREAKING_CHANGE, RELEASED)", "type": "string" },
-          { "name": "type", "flag": "--type", "label": "Notification event type (BREAKING_CHANGE or RELEASED)", "type": "string" },
-          { "name": "subject", "flag": "--subject", "label": "Impact notification subject", "type": "string" },
-          { "name": "body", "flag": "--body", "label": "Impact notification details", "type": "string" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "flag": "--id",
+            "label": "Dependency edge ID",
+            "type": "string"
+          },
+          {
+            "name": "upstream",
+            "flag": "--upstream",
+            "label": "Upstream repository name",
+            "type": "string"
+          },
+          {
+            "name": "downstream",
+            "flag": "--downstream",
+            "label": "Downstream repository name",
+            "type": "string"
+          },
+          {
+            "name": "relation",
+            "flag": "--relation",
+            "label": "Edge relation (plugin-host, package, schema, service, docs)",
+            "type": "string"
+          },
+          {
+            "name": "contracts",
+            "flag": "--contracts",
+            "label": "Comma-separated contract identifiers",
+            "type": "string"
+          },
+          {
+            "name": "notifyOn",
+            "flag": "--notify-on",
+            "label": "Comma-separated event types (BREAKING_CHANGE, RELEASED)",
+            "type": "string"
+          },
+          {
+            "name": "type",
+            "flag": "--type",
+            "label": "Notification event type (BREAKING_CHANGE or RELEASED)",
+            "type": "string"
+          },
+          {
+            "name": "subject",
+            "flag": "--subject",
+            "label": "Impact notification subject",
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "flag": "--body",
+            "label": "Impact notification details",
+            "type": "string"
+          }
         ]
       },
       {
@@ -844,12 +1653,42 @@
         "effect": "read",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "project", "flag": "--project", "label": "Project name (Agent Chat scope)", "type": "string" },
-          { "name": "chat", "flag": "--chat", "label": "Read-only Agent Chat snapshot; repository required", "type": "boolean" },
-          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name (Agent Chat scope)",
+            "type": "string"
+          },
+          {
+            "name": "chat",
+            "flag": "--chat",
+            "label": "Read-only Agent Chat snapshot; repository required",
+            "type": "boolean"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally without Cloud coordination sync hop",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -858,27 +1697,132 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "id", "flag": "--id", "label": "Run ID", "type": "string" },
-          { "name": "job", "flag": "--job", "label": "Metaharness job ID", "type": "string" },
-          { "name": "producer", "flag": "--producer", "label": "System producer (alert-response, gate-repair, lesson-review)", "type": "string" },
-          { "name": "idempotencyKey", "flag": "--idempotency-key", "label": "Idempotency key for system intake", "type": "string" },
-          { "name": "objective", "flag": "--objective", "label": "Run objective", "type": "string" },
-          { "name": "task", "flag": "--task", "label": "Tracker task ID", "type": "string" },
-          { "name": "priority", "flag": "--priority", "label": "Run priority", "type": "string" },
-          { "name": "status", "flag": "--status", "label": "Run status", "type": "string" },
-          { "name": "note", "flag": "--note", "label": "Status note", "type": "string" },
-          { "name": "summary", "flag": "--summary", "label": "Terminal transition summary", "type": "string" },
-          { "name": "humanReason", "flag": "--human-reason", "label": "Reason human guidance is needed", "type": "string" },
-          { "name": "needsHuman", "flag": "--needs-human", "label": "Filter or flag runs needing human intervention", "type": "boolean" },
-          { "name": "session", "flag": "--session", "label": "Caller session ID", "type": "string" },
-          { "name": "harness", "flag": "--harness", "label": "Caller harness", "type": "string" },
-          { "name": "node", "flag": "--node", "label": "Caller node", "type": "string" },
-          { "name": "branch", "flag": "--branch", "label": "Caller branch", "type": "string" },
-          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "flag": "--id",
+            "label": "Run ID",
+            "type": "string"
+          },
+          {
+            "name": "job",
+            "flag": "--job",
+            "label": "Metaharness job ID",
+            "type": "string"
+          },
+          {
+            "name": "producer",
+            "flag": "--producer",
+            "label": "System producer (alert-response, gate-repair, lesson-review)",
+            "type": "string"
+          },
+          {
+            "name": "idempotencyKey",
+            "flag": "--idempotency-key",
+            "label": "Idempotency key for system intake",
+            "type": "string"
+          },
+          {
+            "name": "objective",
+            "flag": "--objective",
+            "label": "Run objective",
+            "type": "string"
+          },
+          {
+            "name": "task",
+            "flag": "--task",
+            "label": "Tracker task ID",
+            "type": "string"
+          },
+          {
+            "name": "priority",
+            "flag": "--priority",
+            "label": "Run priority",
+            "type": "string"
+          },
+          {
+            "name": "status",
+            "flag": "--status",
+            "label": "Run status",
+            "type": "string"
+          },
+          {
+            "name": "note",
+            "flag": "--note",
+            "label": "Status note",
+            "type": "string"
+          },
+          {
+            "name": "summary",
+            "flag": "--summary",
+            "label": "Terminal transition summary",
+            "type": "string"
+          },
+          {
+            "name": "humanReason",
+            "flag": "--human-reason",
+            "label": "Reason human guidance is needed",
+            "type": "string"
+          },
+          {
+            "name": "needsHuman",
+            "flag": "--needs-human",
+            "label": "Filter or flag runs needing human intervention",
+            "type": "boolean"
+          },
+          {
+            "name": "session",
+            "flag": "--session",
+            "label": "Caller session ID",
+            "type": "string"
+          },
+          {
+            "name": "harness",
+            "flag": "--harness",
+            "label": "Caller harness",
+            "type": "string"
+          },
+          {
+            "name": "node",
+            "flag": "--node",
+            "label": "Caller node",
+            "type": "string"
+          },
+          {
+            "name": "branch",
+            "flag": "--branch",
+            "label": "Caller branch",
+            "type": "string"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally without Cloud coordination sync hop",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -887,13 +1831,48 @@
         "effect": "read",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "limit", "flag": "--limit", "label": "Maximum recommendations", "type": "string" },
-          { "name": "ignoreBoundaries", "flag": "--ignore-boundaries", "label": "Override active personal calendar boundaries", "type": "boolean" },
-          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "flag": "--limit",
+            "label": "Maximum recommendations",
+            "type": "string"
+          },
+          {
+            "name": "ignoreBoundaries",
+            "flag": "--ignore-boundaries",
+            "label": "Override active personal calendar boundaries",
+            "type": "boolean"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally without Cloud coordination sync hop",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -902,20 +1881,90 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "id", "flag": "--id", "label": "Recommendation ID", "type": "string" },
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "objective", "flag": "--objective", "label": "Planned task objective", "type": "string" },
-          { "name": "task", "flag": "--task", "label": "Planned task ID", "type": "string" },
-          { "name": "priority", "flag": "--priority", "label": "Run priority", "type": "string" },
-          { "name": "maxTokens", "flag": "--max-tokens", "label": "Token budget override", "type": "string" },
-          { "name": "session", "flag": "--session", "label": "Caller session ID", "type": "string" },
-          { "name": "harness", "flag": "--harness", "label": "Caller harness", "type": "string" },
-          { "name": "node", "flag": "--node", "label": "Caller node", "type": "string" },
-          { "name": "branch", "flag": "--branch", "label": "Caller branch", "type": "string" },
-          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
+          {
+            "name": "id",
+            "flag": "--id",
+            "label": "Recommendation ID",
+            "type": "string"
+          },
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "objective",
+            "flag": "--objective",
+            "label": "Planned task objective",
+            "type": "string"
+          },
+          {
+            "name": "task",
+            "flag": "--task",
+            "label": "Planned task ID",
+            "type": "string"
+          },
+          {
+            "name": "priority",
+            "flag": "--priority",
+            "label": "Run priority",
+            "type": "string"
+          },
+          {
+            "name": "maxTokens",
+            "flag": "--max-tokens",
+            "label": "Token budget override",
+            "type": "string"
+          },
+          {
+            "name": "session",
+            "flag": "--session",
+            "label": "Caller session ID",
+            "type": "string"
+          },
+          {
+            "name": "harness",
+            "flag": "--harness",
+            "label": "Caller harness",
+            "type": "string"
+          },
+          {
+            "name": "node",
+            "flag": "--node",
+            "label": "Caller node",
+            "type": "string"
+          },
+          {
+            "name": "branch",
+            "flag": "--branch",
+            "label": "Caller branch",
+            "type": "string"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally without Cloud coordination sync hop",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -924,11 +1973,36 @@
         "effect": "read",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally without Cloud coordination sync hop",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -938,13 +2012,48 @@
         "output": "json",
         "timeout_ms": 300000,
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "all", "flag": "--all", "label": "Scan all registered repositories on this node", "type": "boolean" },
-          { "name": "apply", "flag": "--apply", "label": "Apply safe cleanup operations", "type": "boolean" },
-          { "name": "commitPins", "flag": "--commit-pins", "label": "Commit verified pin-only dependency diffs", "type": "boolean" },
-          { "name": "local", "flag": "--local", "label": "Execute locally", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "all",
+            "flag": "--all",
+            "label": "Scan all registered repositories on this node",
+            "type": "boolean"
+          },
+          {
+            "name": "apply",
+            "flag": "--apply",
+            "label": "Apply safe cleanup operations",
+            "type": "boolean"
+          },
+          {
+            "name": "commitPins",
+            "flag": "--commit-pins",
+            "label": "Commit verified pin-only dependency diffs",
+            "type": "boolean"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -953,12 +2062,42 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "here", "flag": "--here", "label": "Scope to current checkout", "type": "boolean" },
-          { "name": "task", "flag": "--task", "label": "Task text for envelope estimation", "type": "string" },
-          { "name": "receiptsJson", "flag": "--receipts-json", "label": "JSON file of receipts to ingest", "type": "string" },
-          { "name": "local", "flag": "--local", "label": "Execute locally without Cloud coordination sync hop", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "here",
+            "flag": "--here",
+            "label": "Scope to current checkout",
+            "type": "boolean"
+          },
+          {
+            "name": "task",
+            "flag": "--task",
+            "label": "Task text for envelope estimation",
+            "type": "string"
+          },
+          {
+            "name": "receiptsJson",
+            "flag": "--receipts-json",
+            "label": "JSON file of receipts to ingest",
+            "type": "string"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally without Cloud coordination sync hop",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -967,15 +2106,60 @@
         "effect": "write",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
-          { "name": "id", "flag": "--id", "label": "Compute slot ID", "type": "string" },
-          { "name": "kind", "flag": "--kind", "label": "Compute kind (job, gate, test, build)", "type": "string" },
-          { "name": "node", "flag": "--node", "label": "Target node hostname", "type": "string" },
-          { "name": "pid", "flag": "--pid", "label": "Process ID owning the slot", "type": "string" },
-          { "name": "priority", "flag": "--priority", "label": "Priority (mission, critical, high, normal, background)", "type": "string" },
-          { "name": "ttl", "flag": "--ttl", "label": "Slot TTL in seconds", "type": "string" },
-          { "name": "local", "flag": "--local", "label": "Execute locally", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "flag": "--id",
+            "label": "Compute slot ID",
+            "type": "string"
+          },
+          {
+            "name": "kind",
+            "flag": "--kind",
+            "label": "Compute kind (job, gate, test, build)",
+            "type": "string"
+          },
+          {
+            "name": "node",
+            "flag": "--node",
+            "label": "Target node hostname",
+            "type": "string"
+          },
+          {
+            "name": "pid",
+            "flag": "--pid",
+            "label": "Process ID owning the slot",
+            "type": "string"
+          },
+          {
+            "name": "priority",
+            "flag": "--priority",
+            "label": "Priority (mission, critical, high, normal, background)",
+            "type": "string"
+          },
+          {
+            "name": "ttl",
+            "flag": "--ttl",
+            "label": "Slot TTL in seconds",
+            "type": "string"
+          },
+          {
+            "name": "local",
+            "flag": "--local",
+            "label": "Execute locally",
+            "type": "boolean"
+          }
         ]
       }
     ]
@@ -1035,7 +2219,13 @@
         "kind": "panel",
         "tag": "tr-project-manager-home",
         "module": "ui/home.js",
-        "props": {"host":{"type":"object","required":true,"description":"Fixed authenticated local global Project Manager owner bridge"}},
+        "props": {
+          "host": {
+            "type": "object",
+            "required": true,
+            "description": "Fixed authenticated local global Project Manager owner bridge"
+          }
+        },
         "description": "Scoped portfolio progress and read-only retained Agent Chat"
       }
     ]
@@ -1048,7 +2238,9 @@
     }
   ],
   "runtime": {
-    "routers": ["./home-native-router.mjs"],
+    "routers": [
+      "./home-native-router.mjs"
+    ],
     "modules": {
       "project-provision": "./provision.mjs",
       "attention-provider": "./attention-provider.mjs",

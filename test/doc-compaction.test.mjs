@@ -184,3 +184,54 @@ test('appendLogEntry and insertBeforeActionLog maintain strict section placement
   assert.deepEqual(planRes.moved, ['Phase 1']);
   assert.match(planRes.next, /## Phase 2/);
 });
+
+test('PM-SLIM-02: compactTracker extracts completed tasks from mixed sections, merges Action Log continued, and compactSpecDoc brings bloated diary specs under budget', async t => {
+  const { compactSpecDoc, readHistoryBlocks } = await import('../doc-compaction.mjs');
+  const mixedTracker = [
+    '# DEMO — Tracker',
+    'Deploy: required',
+    '',
+    '## Wave 1 — Launch Gates',
+    '- [x] **GATE-01:** Completed gate with huge inline receipt ' + 'detail '.repeat(60),
+    '- [ ] **GATE-02:** Remaining open gate (after: GATE-01)',
+    '',
+    '## Action Log continued',
+    '- 2026-12-10T00:00:00Z — Agent: Older continued log row (verified)',
+    '',
+    '## Final Verification',
+    '- [x] **GATE-VER-01:** Acceptance suite *(Closed 2026-12-28: ' + 'verbose proof '.repeat(35) + ')*',
+    '',
+    '## Action Log',
+    '- 2026-12-28T00:00:00Z — Agent: Recent row (verified)',
+  ].join('\n');
+
+  const res = compactTracker(mixedTracker, { keep: 5, now: '2026-12-31T00:00:00Z' });
+  assert.equal(res.changed, true);
+  assert.equal(res.archivedTasks, 1);
+  assert.doesNotMatch(res.next, /\[x\] \*\*GATE-01:\*\*/);
+  assert.match(res.next, /\[ \] \*\*GATE-02:\*\*/);
+  assert.match(res.next, /<!-- pm:archived-done 1 -->/);
+  assert.match(res.next, /Wave 1 — Launch Gates \(completed tasks\)[\s\S]*GATE-01/);
+  assert.doesNotMatch(res.next, /Action Log continued/);
+  assert.doesNotMatch(res.next, /verbose proof verbose proof/);
+
+  // Bloated diary AUDIT spec (>24 KB) compacts cleanly under budget while preserving Audit Status: Complete and open task refs
+  const diarySections = Array.from({ length: 18 }, (_, i) =>
+    `## Checkpoint ${i + 1} — 2026-12-${String((i % 28) + 1).padStart(2, '0')}\n` + 'Historical audit diary text. '.repeat(75)).join('\n\n');
+  const bloatedAudit = `# DEMO — Audit\n\n## Core Findings\n**Audit Status**: Complete\nReferenced open task GATE-02 stays live.\n\n${diarySections}\n`;
+  assert.ok(Buffer.byteLength(bloatedAudit, 'utf8') > 24 * 1024);
+
+  const trackerIds = trackerTaskIds(res.next);
+  const specRes = compactSpecDoc(bloatedAudit, 'AUDIT', {
+    budget: 24 * 1024,
+    trackerIds,
+    cleanDatedDiary: true,
+    now: '2026-12-31T00:00:00Z',
+  });
+  assert.equal(specRes.changed, true);
+  assert.ok(Buffer.byteLength(specRes.next, 'utf8') <= 24 * 1024);
+  assert.match(specRes.next, /Audit Status\*\*: Complete/);
+  assert.match(specRes.next, /GATE-02/);
+  const parsedBlocks = readHistoryBlocks(specRes.blocks.map(b => b.text).join('\n\n'), { search: 'Checkpoint 1', limit: 5 });
+  assert.ok(parsedBlocks.length >= 1);
+});

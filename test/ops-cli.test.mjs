@@ -151,12 +151,30 @@ test('CLI usability & operational workflow: CWD auto-detection, subcommand help,
   const trackerAfterSection = fs.readFileSync(path.join(alpha.folder, 'ALPHA_PROJECT_TRACKER.md'), 'utf8');
   assert.ok(trackerAfterSection.indexOf('## Phase 3') < trackerAfterSection.indexOf('## Action Log'));
 
-  // 5. log --tick OPS-02 --run-verify executes test/pass.test.mjs, ticks OPS-02, and auto-touches session presence!
+  // 5. log --tick OPS-02 --run-verify executes test/pass.test.mjs, writes receipt directly to history/,
+  // immediately archives completed tasks (OPS-01 section + mixed-section OPS-02), and touches presence!
   const logged = await runPm(['log', '--action', 'Shipped OPS-02', '--tick', 'OPS-02', '--run-verify', '--json'], { cwd: alpha.repoPath });
   assert.equal(logged.code, 0, logged.stderr || logged.stdout);
   assert.equal(logged.body.ticked.length, 1);
   assert.equal(logged.body.verifyReceipt.ok, true);
   assert.match(logged.body.verification, /test\/pass\.test\.mjs/);
+  assert.ok(fs.existsSync(path.join(alpha.folder, 'history/PROJECT_TRACKER.md')), 'log writes receipt and completed tasks directly to history/');
+  const liveTrackerAfterLog = fs.readFileSync(path.join(alpha.folder, 'ALPHA_PROJECT_TRACKER.md'), 'utf8');
+  assert.doesNotMatch(liveTrackerAfterLog, /\[x\] \*\*OPS-02:\*\*/, 'completed task in mixed section archived immediately on log');
+  assert.match(liveTrackerAfterLog, /OPS-02/, 'archived stub retains OPS-02 ID so after: OPS-02 unblocks OPS-03');
+
+  // history subcommand retrieves the structured execution receipt for OPS-02
+  const histQuery = await runPm(['history', '--task', 'OPS-02', '--json'], { cwd: alpha.repoPath });
+  assert.equal(histQuery.code, 0, histQuery.stderr || histQuery.stdout);
+  assert.ok(histQuery.body.count >= 1);
+
+  // doc rejects dated diary headings on living specs and enforces fail-closed budgets
+  const rejectedDiary = await runPm(['doc', '--kind', 'PRD', '--section', 'Sprint Notes — 2026-12-31', '--body', 'Dated diary append', '--json'], { cwd: alpha.repoPath });
+  assert.equal(rejectedDiary.code, 1);
+  assert.match(rejectedDiary.body.error, /dated diary heading/i);
+  const rejectedOverBudget = await runPm(['doc', '--kind', 'PRD', '--section', '1. Goals', '--body', 'x'.repeat(26 * 1024), '--json'], { cwd: alpha.repoPath });
+  assert.equal(rejectedOverBudget.code, 1);
+  assert.match(rejectedOverBudget.body.error, /exceeds 24 KB budget/i);
 
   // Verify auto-presence registered deterministic session on repo-alpha!
   const sess = await runPm(['session', 'list', '--here', '--json'], { cwd: alpha.repoPath });
@@ -170,11 +188,10 @@ test('CLI usability & operational workflow: CWD auto-detection, subcommand help,
   assert.match(failedVerify.body.error, /Refusing to tick/);
   assert.doesNotMatch(fs.readFileSync(path.join(alpha.folder, 'ALPHA_PROJECT_TRACKER.md'), 'utf8'), /\[x\] \*\*OPS-03:\*\*/);
 
-  // 7. compact --apply archives Phase 1 to history/ and doctor confirms healthy!
+  // 7. compact --apply after log is already lean and idempotent (changed: false), and doctor confirms healthy!
   const comp = await runPm(['compact', '--apply', '--json'], { cwd: alpha.repoPath });
   assert.equal(comp.code, 0);
-  assert.equal(comp.body.changed, true);
-  assert.ok(fs.existsSync(path.join(alpha.folder, 'history/PROJECT_TRACKER.md')));
+  assert.equal(comp.body.changed, false);
 
   const docHealth = await runPm(['doctor', '--json'], { cwd: alpha.repoPath });
   assert.equal(docHealth.code, 0);

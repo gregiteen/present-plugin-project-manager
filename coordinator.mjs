@@ -380,11 +380,16 @@ export function holdWorkspace(store, input, isAlive = alive) {
   });
 }
 
-export function excludeWorkspace(store, input, isAlive = alive) {
+export function excludeWorkspace(store, input, isAlive = alive, { remove = false } = {}) {
   const name = String(input ?? '').trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(name)) throw new Error('Supply a workspace basename, not a path or pattern');
   return changeIdleState(store, isAlive, state => {
     if (state.campaign) throw new Error('Stop the portfolio campaign before changing workspace scope.');
+    if (remove) {
+      if (!isExcludedWorkspace(name, state)) return false;
+      state.excludedWorkspaces = (state.excludedWorkspaces ?? []).filter(item => item !== name);
+      return true;
+    }
     if (isExcludedWorkspace(name, state)) return false;
     state.excludedWorkspaces = [...(state.excludedWorkspaces ?? []), name].sort();
     return true;

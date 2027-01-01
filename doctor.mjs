@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { compactPlan, compactTracker, DOC_BUDGETS, DOC_KINDS, estimateTokens, measureDocs, parseSections, trackerTaskIds } from './doc-compaction.mjs';
+import { compactPlan, compactSpecDoc, compactTracker, DOC_BUDGETS, DOC_KINDS, estimateTokens, measureDocs, parseSections, trackerTaskIds } from './doc-compaction.mjs';
 import { analyzeTaskGraph } from './task-graph.mjs';
 import { detectContextBloatFindings } from './cto-learnings.mjs';
 
-const ACTION_LOG_RE = /^(?:\d+\.\s+)?Action Log\s*#*$/i;
+const ACTION_LOG_RE = /^(?:\d+\.\s+)?Action Log(?:\s+continued)?\s*#*$/i;
 const CHECKBOX_RE = /^\s*(?:[-+*]|\d+[.)])\s+\[([ xX/])\]\s+/;
 const STRAY_LOG_RE = /^\s*[-*]\s+(?:\*\*)?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
@@ -73,7 +73,7 @@ export function auditProjectHealth({ repo, project, budgets = DOC_BUDGETS, learn
       severity: 'warn',
       code: 'over-budget',
       kind,
-      fixable: kind === 'PROJECT_TRACKER' || kind === 'DEVELOPMENT_PLAN',
+      fixable: true,
       message: `${kind} is ${(info.bytes / 1024).toFixed(1)} KB (budget ${(info.budget / 1024).toFixed(0)} KB · ~${estimateTokens(info.bytes)} tok)`,
     });
   }
@@ -158,8 +158,12 @@ export function auditProjectHealth({ repo, project, budgets = DOC_BUDGETS, learn
       }
     }
 
+    const tIds = trackerTaskIds(trackerText);
     if (bodies.DEVELOPMENT_PLAN) {
-      const dryPlan = compactPlan(bodies.DEVELOPMENT_PLAN, trackerTaskIds(trackerText));
+      const planBudget = budgets.DEVELOPMENT_PLAN ?? DOC_BUDGETS.DEVELOPMENT_PLAN;
+      const dryPlan = Buffer.byteLength(bodies.DEVELOPMENT_PLAN, 'utf8') > planBudget
+        ? compactSpecDoc(bodies.DEVELOPMENT_PLAN, 'DEVELOPMENT_PLAN', { budget: planBudget, trackerIds: tIds })
+        : compactPlan(bodies.DEVELOPMENT_PLAN, tIds);
       if (dryPlan.changed) {
         const saved = Math.max(0, Buffer.byteLength(bodies.DEVELOPMENT_PLAN, 'utf8') - Buffer.byteLength(dryPlan.next, 'utf8'));
         compactableBytes += saved;
@@ -168,9 +172,19 @@ export function auditProjectHealth({ repo, project, budgets = DOC_BUDGETS, learn
             severity: 'info',
             code: 'compactable-plan',
             fixable: true,
-            message: `DEVELOPMENT_PLAN can archive ${dryPlan.moved.length} completed phase(s) (~${estimateTokens(saved)} tok saved).`,
+            message: `DEVELOPMENT_PLAN can archive ${dryPlan.moved.length} completed/superseded section(s) (~${estimateTokens(saved)} tok saved).`,
           });
         }
+      }
+    }
+    for (const specKind of ['AUDIT', 'PRD', 'ARCHITECTURE']) {
+      const specBody = bodies[specKind];
+      const specBudget = budgets[specKind] ?? DOC_BUDGETS[specKind];
+      if (!specBody || Buffer.byteLength(specBody, 'utf8') <= specBudget) continue;
+      const drySpec = compactSpecDoc(specBody, specKind, { budget: specBudget, trackerIds: tIds });
+      if (drySpec.changed) {
+        const saved = Math.max(0, Buffer.byteLength(specBody, 'utf8') - Buffer.byteLength(drySpec.next, 'utf8'));
+        compactableBytes += saved;
       }
     }
 
